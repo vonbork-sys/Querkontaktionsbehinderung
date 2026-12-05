@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dokumentation &amp; Theorie – Querkontraktions-Simulator (Kopfzugversuch)</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <script>
+    try {
+      if (localStorage.getItem('qkb-theme') === 'dark') {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="css/docs.css" />
+</head>
+<body>
+  <header class="docs-header">
+    <div class="docs-brand">
+      <div class="brand-badge" aria-hidden="true">E<sub>app</sub></div>
+      <div>
+        <h1>Dokumentation &amp; Theorie: Querkontraktionsbehinderung im Kopfzugversuch</h1>
+        <p>Verständlicher Leitfaden zu Physik, analytischen Formeln, FEM-Validierung &amp; Literatur (PU- &amp; Hybridpolymere)</p>
+      </div>
+    </div>
+    <div class="docs-header-actions">
+      <button type="button" id="btn-theme-toggle" class="btn btn-outline" aria-pressed="false" title="Zwischen hellem und dunklem Design wechseln">
+        <span id="theme-icon" aria-hidden="true">&#9790;</span>
+        <span id="theme-label">Dunkel</span>
+      </button>
+      <a class="btn btn-outline" href="Querkontraktionsbehinderung_Dokumentation.docx" download>
+        Word-Doku (.docx)
+      </a>
+      <a class="btn btn-primary" href="index.html">
+        &larr; Zum Simulator
+      </a>
+    </div>
+  </header>
+
+  <div class="docs-layout">
+    <!-- Sticky Chapter Navigation -->
+    <nav class="docs-nav" aria-label="Kapitelnavigation">
+      <p class="docs-nav-title">Kapitel</p>
+      <ul>
+        <li><a href="#nomenklatur">Nomenklatur &amp; Symbole</a></li>
+        <li><a href="#eingaben-uebersicht">Eingaben &rarr; Formeln</a></li>
+        <li><a href="#kap1-grundlagen">1. Kopfzugversuch &amp; Formfaktor S</a></li>
+        <li><a href="#kap2-werkstoffe">2. PU- &amp; Hybridpolymere (&nu; &amp; E)</a></li>
+        <li><a href="#kap3-theorie">3. Analytisches Modell (Tsai &amp; Lee)</a></li>
+        <li><a href="#kap4-vergleich">4. Modellvergleich: Gent-Lindley &amp; Rechteck</a></li>
+        <li><a href="#kap5-spannungen">5. Spannungsverteilung &amp; Kavitation</a></li>
+        <li><a href="#kap6-validierung">6. 2D-FEM-Validierung &amp; Grenzen</a></li>
+        <li><a href="#kap7-literatur">7. Literatur &amp; Normen</a></li>
+      </ul>
+    </nav>
+
+    <main class="docs-content">
+      <!-- Nomenclature -->
+      <section class="chapter-card" id="nomenklatur">
+        <p class="chapter-eyebrow">Schnellübersicht</p>
+        <h2>Nomenklatur &amp; Physikalische Größen</h2>
+        <p>
+          Diese Dokumentation erklärt verständlich und physikalisch exakt alle Formeln, Annahmen und Grenzfälle des
+          <strong>Querkontraktions-Simulators (Kopfzugversuch)</strong>. Sämtliche Berechnungen in <code>js/buttjoint.js</code>
+          verwenden konsistente SI-/MPa-Einheiten (1 MPa = 1 N/mm²).
+        </p>
+        <div class="table-scroll">
+          <table class="doc-table">
+            <thead>
+              <tr><th>Symbol</th><th>Einheit</th><th>Physikalische Bedeutung</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>E</td><td>MPa</td><td>Wahrer (unbehinderter) linearer Elastizitätsmodul des Klebstoffs (einachsiger Zugversuch)</td></tr>
+              <tr><td>E<sub>app</sub></td><td>MPa</td><td>Scheinbarer (effektiver) E-Modul im Kopfzugversuch: E<sub>app</sub> = &sigma;<sub>nom</sub> / &varepsilon;</td></tr>
+              <tr><td>&nu;</td><td>–</td><td>Poissonzahl (Querkontraktionszahl), 0 &le; &nu; &lt; 0,5 (Elastomere: 0,48–0,499)</td></tr>
+              <tr><td>G, K, &lambda;<sub>L</sub></td><td>MPa</td><td>Schubmodul, Kompressionsmodul und erste Lamé-Konstante des isotropen Klebstoffs</td></tr>
+              <tr><td>M</td><td>MPa</td><td>Oedometermodul (Kompressionswellenmodul, S &rarr; &infin;): M = K + (4/3)&middot;G = E(1&minus;&nu;)/[(1+&nu;)(1&minus;2&nu;)]</td></tr>
+              <tr><td>A, d, R</td><td>mm², mm</td><td>Klebfläche A, Stempeldurchmesser d und Radius R = d/2 bei kreisrunden Proben (DIN EN 15870)</td></tr>
+              <tr><td>b, l</td><td>mm</td><td>Breite b und Länge l bei quadratischen/rechteckigen Klebflächen (b &le; l)</td></tr>
+              <tr><td>h</td><td>mm</td><td>Klebschichtdicke (Fugendicke) zwischen den starren Fügeteilen</td></tr>
+              <tr><td>S</td><td>–</td><td>Formfaktor (Shape Factor): S = A<sub>belastet</sub> / A<sub>frei</sub> (Kreis: d/(4h); Rechteck: b&middot;l / [2h(b+l)])</td></tr>
+              <tr><td>&kappa;, &xi;</td><td>mm<sup>&minus;1</sup>, –</td><td>Abklingkonstante &kappa; = (1/h)&middot;&radic;[6(1&minus;2&nu;)/(1&minus;&nu;)] und dimensionsloser Randparameter &xi; = &kappa;R</td></tr>
+              <tr><td>&Phi;</td><td>–</td><td>Geometrischer Behinderungsfaktor &Phi; &isin; [0, 1] aus der 2D-Helmholtz-Lösung</td></tr>
+              <tr><td>I<sub>0</sub>, I<sub>1</sub></td><td>–</td><td>Modifizierte Besselfunktionen erster Gattung der Ordnung 0 und 1</td></tr>
+              <tr><td>&varepsilon;, &Delta;h</td><td>– (%), mm</td><td>Nominale Zugdehnung &varepsilon; = &Delta;h / h und Klebfugen-Aufweitung &Delta;h</td></tr>
+              <tr><td>&sigma;<sub>z</sub>, &sigma;<sub>h</sub>, &sigma;<sub>vM</sub></td><td>MPa</td><td>Axiale Normalspannung, hydrostatische Zugspannung (&sigma;<sub>r</sub>+&sigma;<sub>&theta;</sub>+&sigma;<sub>z</sub>)/3, von-Mises-Spannung</td></tr>
+              <tr><td>&tau;<sub>rz</sub></td><td>MPa</td><td>Schubspannung an der Grenzfläche Klebstoff/Fügeteil (z = &pm;h/2)</td></tr>
+              <tr><td>&eta;</td><td>–</td><td>Spannungsmehrachsigkeit (Triaxialität): &eta; = &sigma;<sub>h</sub> / &sigma;<sub>vM</sub> (einachsiger Zug: &eta; = 1/3)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- User Inputs -> Equations Map -->
+      <section class="chapter-card" id="eingaben-uebersicht">
+        <p class="chapter-eyebrow">Parameter-Rückverfolgbarkeit</p>
+        <h2>Wo sich jede Benutzereingabe in den Gleichungen wiederfindet</h2>
+        <p>
+          Jedes Eingabefeld in der linken Steuerleiste fließt direkt in die analytische Elastizitätslösung ein:
+        </p>
+        <div class="table-scroll">
+          <table class="doc-table">
+            <thead>
+              <tr><th>GUI-Eingabe</th><th>Symbol</th><th>Gleichungen</th><th>Direkte physikalische &amp; visuelle Auswirkung</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Klebfläche A / Durchmesser d (oder b &times; l)</td><td>A, d, b, l</td><td>Gl. (1.1), (3.4), (4.2)</td><td>Größere Klebfläche erhöht Formfaktor S und &xi; = &kappa;R &rArr; stärkere Behinderung, höhere Steifigkeit E<sub>app</sub> und breitere 2D-Probe.</td></tr>
+              <tr><td>Klebschichtdicke h [mm]</td><td>h</td><td>Gl. (1.1), (3.3), (5.5)</td><td>Dünnere Fuge erhöht S &propto; 1/h drastisch &rArr; steilere Kopfzug-Kurve in Abb. 1, schmalere Schicht im 1:1-Querschnitt, Verschiebung des Arbeitspunkts in Abb. 2.</td></tr>
+              <tr><td>E-Modul E [MPa]</td><td>E</td><td>Gl. (2.1), (3.5), (5.1)</td><td>Skaliert alle Moduli (G, K, M, E<sub>app</sub>) und Spannungen linear; das Verhältnis E<sub>app</sub>/E hängt nicht von E ab, sondern nur von Geometrie und &nu;.</td></tr>
+              <tr><td>Poissonzahl &nu; [–]</td><td>&nu;</td><td>Gl. (2.1)–(2.3), (3.3)–(3.5)</td><td>Steuert Kompressibilität und Oedometergrenze M/E: Nahe &nu; &rarr; 0,5 wächst (1&minus;2&nu;)<sup>&minus;1</sup> extrem an &rArr; gewaltiger Steifigkeitsgewinn und hydrostatischer Zug.</td></tr>
+              <tr><td>Max. Dehnung &varepsilon;<sub>max</sub> [%]</td><td>&varepsilon;<sub>max</sub></td><td>Gl. (1.2), (5.1)–(5.5)</td><td>Legt X-Achsen-Bereich in Abb. 1 und das Auswertungsniveau der Spannungsprofile in Abb. 3 fest.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Chapter 1 -->
+      <section class="chapter-card" id="kap1-grundlagen">
+        <p class="chapter-eyebrow">Kapitel 1</p>
+        <h2>Kopfzugversuch, Querkontraktion &amp; Formfaktor S</h2>
+        <p>
+          Beim <strong>Kopfzugversuch</strong> (Stumpfklebung nach <strong>DIN EN 15870</strong> bzw. Vorgängernorm <strong>DIN EN ISO 6922</strong>)
+          werden zwei starre Prüfstempel (meist Stahl oder Aluminium mit Durchmesser d = 15–25 mm) an ihren Stirnflächen über eine dünne
+          Klebstoffschicht der Dicke h miteinander verklebt und senkrecht zur Klebebene auf Zug belastet.
+        </p>
+        <p>
+          Zieht man hingegen einen freien Zugstab (z. B. Schulterstab nach DIN EN ISO 527) in Längsrichtung um &varepsilon;<sub>z</sub> auseinander,
+          schnürt er sich seitlich ungehindert ein (&varepsilon;<sub>quer</sub> = &minus;&nu;&middot;&varepsilon;<sub>z</sub>). Im Kopfzugversuch
+          haftet der weiche Klebstoff jedoch fest an den extrem steifen Fügeteilen (E<sub>Stahl</sub> &approx; 210.000 MPa &gg; E<sub>Klebstoff</sub>).
+          An den Grenzflächen wird die Querkontraktion vollständig unterdrückt (u<sub>r</sub> = 0 bei z = &pm;h/2).
+        </p>
+
+        <div class="callout callout-intuition">
+          <strong>Physikalische Intuition:</strong> Ein fast inkompressibler Elastomer-Klebstoff (&nu; &approx; 0,49) will beim Ziehen sein Volumen konstant halten.
+          Dazu <em>muss</em> er seitlich nach innen einschnüren. Wenn die Klebschicht aber sehr dünn im Vergleich zur Klebfläche ist, kann das Material nur ganz außen
+          am freien Rand nach innen ausweichen. Im Fugeninneren entsteht ein <strong>dreiaxialer (hydrostatischer) Zugspannungszustand</strong> – das Material wehrt sich
+          gegen die Volumenvergrößerung mit seinem riesigen Kompressionsmodul K und wirkt dadurch im Zugversuch scheinbar 5- bis 30-mal steifer!
+        </div>
+
+        <p>
+          Das geometrische Verhältnis zwischen gebundener Fläche und freier Randfläche fasst der dimensionslose <strong>Formfaktor S (Shape Factor)</strong> zusammen:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <mi>S</mi><mo>=</mo>
+              <mfrac>
+                <msub><mi>A</mi><mtext>belastet</mtext></msub>
+                <msub><mi>A</mi><mtext>frei</mtext></msub>
+              </mfrac>
+              <mo>=</mo>
+              <mrow>
+                <mo>{</mo>
+                <mtable columnalign="left">
+                  <mtr>
+                    <mtd>
+                      <mfrac><mrow><mi>&pi;</mi><msup><mi>d</mi><mn>2</mn></msup><mo>/</mo><mn>4</mn></mrow><mrow><mi>&pi;</mi><mi>d</mi><mi>h</mi></mrow></mfrac>
+                      <mo>=</mo>
+                      <mfrac><mi>d</mi><mrow><mn>4</mn><mi>h</mi></mrow></mfrac>
+                      <mo>=</mo>
+                      <mfrac><mi>R</mi><mrow><mn>2</mn><mi>h</mi></mrow></mfrac>
+                      <mspace width="1.2em"/><mtext>(Kreisfläche)</mtext>
+                    </mtd>
+                  </mtr>
+                  <mtr>
+                    <mtd>
+                      <mfrac><mrow><mi>b</mi><mo>&middot;</mo><mi>l</mi></mrow><mrow><mn>2</mn><mi>h</mi><mo>(</mo><mi>b</mi><mo>+</mo><mi>l</mi><mo>)</mo></mrow></mfrac>
+                      <mspace width="1.2em"/><mtext>(Rechteckfläche&nbsp;</mtext><mi>b</mi><mo>&times;</mo><mi>l</mi><mtext>)</mtext>
+                    </mtd>
+                  </mtr>
+                </mtable>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-num">(1.1)</div>
+        </div>
+
+        <p>
+          Im linearen Dehnungsbereich (typisch &varepsilon; &le; 5–10 %) liefert der Kopfzugversuch eine gerade nominale Spannungs-Dehnungs-Linie,
+          deren Steigung nicht der Werkstoff-E-Modul E, sondern der <strong>scheinbare E-Modul E<sub>app</sub></strong> ist:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>&sigma;</mi><mtext>Kopfzug</mtext></msub><mo>(</mo><mi>&varepsilon;</mi><mo>)</mo>
+              <mo>=</mo>
+              <mfrac><mi>F</mi><mi>A</mi></mfrac>
+              <mo>=</mo>
+              <msub><mi>E</mi><mtext>app</mtext></msub><mo>&middot;</mo><mi>&varepsilon;</mi>
+              <mspace width="2em"/>
+              <mtext>vs.</mtext>
+              <mspace width="2em"/>
+              <msub><mi>&sigma;</mi><mtext>uniaxial</mtext></msub><mo>(</mo><mi>&varepsilon;</mi><mo>)</mo>
+              <mo>=</mo>
+              <mi>E</mi><mo>&middot;</mo><mi>&varepsilon;</mi>
+            </math>
+          </div>
+          <div class="eq-num">(1.2)</div>
+        </div>
+
+        <figure class="doc-figure">
+          <img src="assets/figs/fig1_mechanismus_kopfzug.png" alt="Prinzip der Querkontraktionsbehinderung und lineare Spannungs-Dehnungs-Kurven im Kopfzugversuch" />
+          <figcaption>
+            <strong>Abbildung D.1:</strong> (A) Vergleich zwischen freier uniaxialer Einschnürung und behinderter Kopfzug-Klebschicht.
+            (B) Lineare Spannungs-Dehnungs-Kurven eines elastischen Hybridpolymers (E = 2 MPa, &nu; = 0,49, d = 20 mm) für Klebschichtdicken von 5,0 mm bis 0,5 mm.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- Chapter 2 -->
+      <section class="chapter-card" id="kap2-werkstoffe">
+        <p class="chapter-eyebrow">Kapitel 2</p>
+        <h2>Werkstoffphysik: PU- &amp; Hybridpolymere und die Rolle der Poissonzahl &nu;</h2>
+        <p>
+          Für ein homogenes, isotropes, linear-elastisches Polymer sind sämtliche elastischen Moduln eindeutig durch den E-Modul E und die
+          Poissonzahl &nu; festgelegt:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <mi>G</mi><mo>=</mo><mfrac><mi>E</mi><mrow><mn>2</mn><mo>(</mo><mn>1</mn><mo>+</mo><mi>&nu;</mi><mo>)</mo></mrow></mfrac>
+              <mo>,</mo><mspace width="1.6em"/>
+              <mi>K</mi><mo>=</mo><mfrac><mi>E</mi><mrow><mn>3</mn><mo>(</mo><mn>1</mn><mo>&minus;</mo><mn>2</mn><mi>&nu;</mi><mo>)</mo></mrow></mfrac>
+              <mo>,</mo><mspace width="1.6em"/>
+              <msub><mi>&lambda;</mi><mi>L</mi></msub><mo>=</mo><mfrac><mrow><mi>E</mi><mi>&nu;</mi></mrow><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mi>&nu;</mi><mo>)</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mn>2</mn><mi>&nu;</mi><mo>)</mo></mrow></mfrac>
+            </math>
+          </div>
+          <div class="eq-num">(2.1)</div>
+        </div>
+
+        <p>
+          Wird eine Klebschicht theoretisch <em>unendlich dünn</em> (S &rarr; &infin;), sind beide Querdehnungen exakt null
+          (&varepsilon;<sub>x</sub> = &varepsilon;<sub>y</sub> = 0). Aus dem 3D-Hooke'schen Gesetz folgt der maximal mögliche scheinbare Modul – der
+          <strong>Oedometermodul M</strong> (auch Kompressionswellen- oder P-Wellen-Modul):
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <mi>M</mi><mo>=</mo><msub><mi>&lambda;</mi><mi>L</mi></msub><mo>+</mo><mn>2</mn><mi>G</mi>
+              <mo>=</mo><mi>K</mi><mo>+</mo><mfrac><mn>4</mn><mn>3</mn></mfrac><mi>G</mi>
+              <mo>=</mo>
+              <mfrac><mrow><mi>E</mi><mo>(</mo><mn>1</mn><mo>&minus;</mo><mi>&nu;</mi><mo>)</mo></mrow><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mi>&nu;</mi><mo>)</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mn>2</mn><mi>&nu;</mi><mo>)</mo></mrow></mfrac>
+            </math>
+          </div>
+          <div class="eq-num">(2.2)</div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="doc-table">
+            <thead>
+              <tr><th>Klebstoffklasse</th><th>Typischer E-Modul</th><th>Typische Poissonzahl &nu;</th><th>Oedometergrenze M / E</th><th>Versteifungspotenzial</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Hybridpolymer / MS-Polymer (elastisch)</td><td>0,5 – 5 MPa</td><td>0,485 – 0,495</td><td>11,5&times; – 33,8&times;</td><td>Extrem hoch (gummielastisch)</td></tr>
+              <tr><td>1K-PU elastisch (z. B. Scheibenklebung)</td><td>2 – 15 MPa</td><td>0,480 – 0,492</td><td>8,8&times; – 21,3&times;</td><td>Sehr hoch</td></tr>
+              <tr><td>2K-PU semi-strukturell (gefüllt)</td><td>20 – 150 MPa</td><td>0,420 – 0,460</td><td>2,55&times; – 4,62&times;</td><td>Deutlich spürbar</td></tr>
+              <tr><td>2K-PU strukturell / hochvernetzt</td><td>300 – 1500 MPa</td><td>0,350 – 0,400</td><td>1,60&times; – 2,14&times;</td><td>Moderat (begrenzt durch &nu;)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <figure class="doc-figure">
+          <img src="assets/figs/fig3_poissonzahl_sensitivitaet.png" alt="Einfluss der Poissonzahl auf Modulverhältnisse und scheinbare Steifigkeit" />
+          <figcaption>
+            <strong>Abbildung D.2:</strong> (A) Divergenz von Oedometermodul M/E und Kompressionsmodul K/E für &nu; &rarr; 0,5.
+            (B) Scheinbare Versteifung E<sub>app</sub>/E über der Poissonzahl &nu; für verschiedene Formfaktoren S:
+            Zwischen &nu; = 0,48 und &nu; = 0,495 verdrei- bis vervierfacht sich die scheinbare Steifigkeit dünner Fugen!
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- Chapter 3 -->
+      <section class="chapter-card" id="kap3-theorie">
+        <p class="chapter-eyebrow">Kapitel 3</p>
+        <h2>Analytische Lösung für kompressible Klebschichten (Tsai &amp; Lee 1998)</h2>
+        <p>
+          Klassische Gummilager-Formeln (Gent &amp; Lindley 1959) setzen oft vollständige Inkompressibilität (&nu; = 0,5) voraus und werden
+          für große Formfaktoren S oder für Klebstoffe mit &nu; &lt; 0,49 stark ungenau. In diesem Simulator wird die
+          <strong>exakte kompressible Druck-/Verschiebungslösung</strong> nach <strong>Tsai &amp; Lee (1998)</strong> (vgl. auch
+          Kelly &amp; Konstantinidis 2011) verwendet.
+        </p>
+
+        <h3>3.1 Kinematik &amp; Radialgleichgewicht (Kreisrunder Prüfkörper)</h3>
+        <p>
+          Unter uniformer axialer Dehnung &varepsilon;<sub>0</sub> = &Delta;h/h (ebene Querschnitte bleiben eben: w = &varepsilon;<sub>0</sub>z)
+          wird die radiale Einschnürung an den starren Fügeteilen (z = &pm;h/2) blockiert und verläuft über die Dicke parabolisch:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>u</mi><mi>r</mi></msub><mo>(</mo><mi>r</mi><mo>,</mo><mi>z</mi><mo>)</mo>
+              <mo>=</mo>
+              <mfrac><mn>3</mn><mn>2</mn></mfrac><mover><mi>u</mi><mo>&macr;</mo></mover><mo>(</mo><mi>r</mi><mo>)</mo>
+              <mrow><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mn>4</mn><msup><mi>z</mi><mn>2</mn></msup></mrow><msup><mi>h</mi><mn>2</mn></msup></mfrac><mo>)</mo></mrow>
+              <mspace width="1.6em"/><mo>&rArr;</mo><mspace width="1.6em"/>
+              <mfrac><mrow><mo>&part;</mo><msub><mi>&tau;</mi><mrow><mi>r</mi><mi>z</mi></mrow></msub></mrow><mrow><mo>&part;</mo><mi>z</mi></mrow></mfrac>
+              <mo>=</mo>
+              <mo>&minus;</mo><mfrac><mrow><mn>12</mn><mi>G</mi></mrow><msup><mi>h</mi><mn>2</mn></msup></mfrac><mover><mi>u</mi><mo>&macr;</mo></mover><mo>(</mo><mi>r</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-num">(3.1)</div>
+        </div>
+
+        <p>
+          Einsetzen des 3D-Hooke'schen Gesetzes in die dicken-gemittelte radiale Gleichgewichtsbedingung
+          &part;&sigma;<sub>r</sub>/&part;r + (&sigma;<sub>r</sub>&minus;&sigma;<sub>&theta;</sub>)/r + &part;&tau;<sub>rz</sub>/&part;z = 0
+          führt direkt auf die <strong>modifizierte Besselsche Differentialgleichung</strong> erster Ordnung:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <mfrac><mrow><msup><mi>d</mi><mn>2</mn></msup><mover><mi>u</mi><mo>&macr;</mo></mover></mrow><mrow><mi>d</mi><msup><mi>r</mi><mn>2</mn></msup></mrow></mfrac>
+              <mo>+</mo>
+              <mfrac><mn>1</mn><mi>r</mi></mfrac><mfrac><mrow><mi>d</mi><mover><mi>u</mi><mo>&macr;</mo></mover></mrow><mrow><mi>d</mi><mi>r</mi></mrow></mfrac>
+              <mo>&minus;</mo>
+              <mrow><mo>(</mo><msup><mi>&kappa;</mi><mn>2</mn></msup><mo>+</mo><mfrac><mn>1</mn><msup><mi>r</mi><mn>2</mn></msup></mfrac><mo>)</mo></mrow>
+              <mover><mi>u</mi><mo>&macr;</mo></mover>
+              <mo>=</mo><mn>0</mn>
+            </math>
+          </div>
+          <div class="eq-num">(3.2)</div>
+        </div>
+
+        <p>mit der charakteristischen <strong>Abklingkonstante &kappa;</strong> und dem dimensionslosen Randparameter &xi;:</p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <mi>&kappa;</mi><mo>=</mo>
+              <mfrac><mn>1</mn><mi>h</mi></mfrac><msqrt><mfrac><mrow><mn>12</mn><mi>G</mi></mrow><mi>M</mi></mfrac></msqrt>
+              <mo>=</mo>
+              <mfrac><mn>1</mn><mi>h</mi></mfrac><msqrt><mfrac><mrow><mn>6</mn><mo>(</mo><mn>1</mn><mo>&minus;</mo><mn>2</mn><mi>&nu;</mi><mo>)</mo></mrow><mrow><mn>1</mn><mo>&minus;</mo><mi>&nu;</mi></mrow></mfrac></msqrt>
+              <mo>,</mo><mspace width="1.8em"/>
+              <mi>&xi;</mi><mo>=</mo><mi>&kappa;</mi><mi>R</mi><mo>=</mo><mn>2</mn><mi>S</mi><msqrt><mfrac><mrow><mn>6</mn><mo>(</mo><mn>1</mn><mo>&minus;</mo><mn>2</mn><mi>&nu;</mi><mo>)</mo></mrow><mrow><mn>1</mn><mo>&minus;</mo><mi>&nu;</mi></mrow></mfrac></msqrt>
+            </math>
+          </div>
+          <div class="eq-num">(3.3)</div>
+        </div>
+
+        <p>
+          Die reguläre Lösung lautet u&#772;(r) = C&middot;I<sub>1</sub>(&kappa;r). Aus der Randbedingung des freien Mantels
+          (&sigma;&#772;<sub>r</sub>(R) = 0) und Flächenmittelung der axialen Normalspannung &sigma;&#772;<sub>z</sub>(r) über den Kreisquerschnitt folgt
+          die geschlossene, <strong>für alle S &isin; (0, &infin;) und &nu; &isin; [0, 0,5) gültige Formel</strong> für den scheinbaren E-Modul:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>&Phi;</mi><mtext>Kreis</mtext></msub><mo>(</mo><mi>&xi;</mi><mo>)</mo>
+              <mo>=</mo>
+              <mn>1</mn><mo>&minus;</mo>
+              <mfrac><mn>2</mn><mi>&xi;</mi></mfrac>
+              <mfrac><mrow><msub><mi>I</mi><mn>1</mn></msub><mo>(</mo><mi>&xi;</mi><mo>)</mo></mrow><mrow><msub><mi>I</mi><mn>0</mn></msub><mo>(</mo><mi>&xi;</mi><mo>)</mo></mrow></mfrac>
+            </math>
+          </div>
+          <div class="eq-num">(3.4)</div>
+        </div>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>E</mi><mtext>app</mtext></msub>
+              <mo>=</mo>
+              <mi>M</mi>
+              <mrow>
+                <mo>[</mo>
+                <mn>1</mn><mo>&minus;</mo>
+                <mfrac>
+                  <mrow><msup><mrow><mo>(</mo><mfrac><mi>&nu;</mi><mrow><mn>1</mn><mo>&minus;</mo><mi>&nu;</mi></mrow></mfrac><mo>)</mo></mrow><mn>2</mn></msup><mo>(</mo><mn>1</mn><mo>&minus;</mo><mi>&Phi;</mi><mo>)</mo></mrow>
+                  <mrow><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mn>1</mn><mo>&minus;</mo><mn>2</mn><mi>&nu;</mi></mrow><mrow><mn>2</mn><mo>(</mo><mn>1</mn><mo>&minus;</mo><mi>&nu;</mi><mo>)</mo></mrow></mfrac><mo>(</mo><mn>1</mn><mo>&minus;</mo><mi>&Phi;</mi><mo>)</mo></mrow>
+                </mfrac>
+                <mo>]</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-num">(3.5)</div>
+        </div>
+
+        <h3>3.2 Exakte Erfüllung aller vier physikalischen Grenzfälle</h3>
+        <ul>
+          <li><strong>Dicke Schicht / schlanker Stab (S &rarr; 0 &rArr; &Phi; &rarr; 0):</strong> Gl. (3.5) liefert exakt <strong>E<sub>app</sub> = E</strong>.</li>
+          <li><strong>Unendlich dünne Schicht (S &rarr; &infin; &rArr; &Phi; &rarr; 1):</strong> Gl. (3.5) liefert exakt <strong>E<sub>app</sub> = M</strong>.</li>
+          <li><strong>Keine Querkontraktion (&nu; = 0):</strong> Gl. (3.5) liefert exakt <strong>E<sub>app</sub> = E</strong> für jede Geometrie.</li>
+          <li><strong>Inkompressibler Grenzfall (&nu; &rarr; 0,5 bei festem S):</strong> Taylor-Entwicklung von Gl. (3.4)–(3.5) liefert exakt die klassische Gent-&amp;-Lindley-Formel <strong>E<sub>app</sub> = E(1 + 2S²)</strong>!</li>
+        </ul>
+
+        <div class="callout callout-example">
+          <strong>Rechenbeispiel (Standard-Preset: Hybridpolymer / MS-Polymer):</strong><br/>
+          Gegeben: Kreisrunder Stempel d = 20 mm (R = 10 mm, A = 314,2 mm²), Klebschichtdicke h = 1,0 mm, E = 2,0 MPa, &nu; = 0,490.<br/>
+          1. Formfaktor nach Gl. (1.1): S = 20 / (4 &middot; 1,0) = <strong>5,00</strong>.<br/>
+          2. Oedometermodul nach Gl. (2.2): M = 2,0 &middot; 0,51 / (1,49 &middot; 0,02) = <strong>34,23 MPa</strong> (M/E = 17,11&times;).<br/>
+          3. Randparameter nach Gl. (3.3): &xi; = 2 &middot; 5,00 &middot; &radic;(6 &middot; 0,02 / 0,51) = 10 &middot; 0,48507 = <strong>4,8507</strong>.<br/>
+          4. Bessel-Verhältnis: I<sub>1</sub>(4,8507) / I<sub>0</sub>(4,8507) = 0,88836 &rArr; &Phi; = 1 &minus; (2 / 4,8507) &middot; 0,88836 = <strong>0,63372</strong>.<br/>
+          5. Scheinbarer E-Modul nach Gl. (3.5): E<sub>app</sub> = 34,23 &middot; 0,65888 = <strong>22,55 MPa</strong> &rArr; <strong>11,28-fach steifer</strong> als der freie Werkstoff!<br/>
+          <em>(Zum Vergleich: Die 2D-Q8-FEM-Referenzrechnung liefert E<sub>app</sub> = 22,39 MPa – Abweichung nur +0,71 %!)</em>
+        </div>
+      </section>
+
+      <!-- Chapter 4 -->
+      <section class="chapter-card" id="kap4-vergleich">
+        <p class="chapter-eyebrow">Kapitel 4</p>
+        <h2>Rechteckige Klebflächen &amp; Vergleich mit Gent-Lindley</h2>
+
+        <h3>4.1 Rechteckige &amp; quadratische Klebflächen (Fourier-Helmholtz-Reihe)</h3>
+        <p>
+          Für eine rechteckige Klebfläche der Abmessungen b &times; l (mit b &le; l) wird die zugehörige 2D-Helmholtz-Gleichung
+          &nabla;²&psi; &minus; &kappa;²&psi; = &minus;&kappa;² mit &psi; = 0 am freien Rechteckrand exakt durch eine schnell konvergierende
+          Fourier-Reihe über ungerade Moden n = 1, 3, 5, … gelöst (Tsai &amp; Lee 1998):
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>&Phi;</mi><mtext>Rechteck</mtext></msub>
+              <mo>=</mo>
+              <mfrac><mn>8</mn><msup><mi>&pi;</mi><mn>2</mn></msup></mfrac>
+              <munderover><mo>&sum;</mo><mrow><mi>n</mi><mo>=</mo><mn>1</mn><mo>,</mo><mn>3</mn><mo>,</mo><mn>5</mn><mo>&hellip;</mo></mrow><mo>&infin;</mo></munderover>
+              <mfrac><mn>1</mn><msup><mi>n</mi><mn>2</mn></msup></mfrac>
+              <mfrac><msup><mi>&kappa;</mi><mn>2</mn></msup><mrow><msup><mi>&kappa;</mi><mn>2</mn></msup><mo>+</mo><msup><mrow><mo>(</mo><mfrac><mrow><mi>n</mi><mi>&pi;</mi></mrow><mi>b</mi></mfrac><mo>)</mo></mrow><mn>2</mn></msup></mrow></mfrac>
+              <mrow><mo>[</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mi>tanh</mi><mo>(</mo><msub><mi>&beta;</mi><mi>n</mi></msub><mi>l</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow><mrow><msub><mi>&beta;</mi><mi>n</mi></msub><mi>l</mi><mo>/</mo><mn>2</mn></mrow></mfrac><mo>]</mo></mrow>
+              <mo>,</mo><mspace width="1.2em"/>
+              <msub><mi>&beta;</mi><mi>n</mi></msub><mo>=</mo><msqrt><msup><mi>&kappa;</mi><mn>2</mn></msup><mo>+</mo><msup><mrow><mo>(</mo><mfrac><mrow><mi>n</mi><mi>&pi;</mi></mrow><mi>b</mi></mfrac><mo>)</mo></mrow><mn>2</mn></msup></msqrt>
+            </math>
+          </div>
+          <div class="eq-num">(4.1)</div>
+        </div>
+
+        <p>
+          Im inkompressiblen Grenzfall (&nu; &rarr; 0,5) reproduziert diese Reihe für ein Quadrat (b = l) automatisch den bekannten
+          Literaturwert E<sub>app</sub> = E(1 + 2,249&middot;S²) und geht für sehr lange Streifen (l &gg; b) exakt in die
+          ebene Dehnungszustand-Lösung über:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>E</mi><mtext>app,Streifen</mtext></msub>
+              <mo>=</mo>
+              <mi>M</mi><mo>&minus;</mo><mfrac><msubsup><mi>&lambda;</mi><mi>L</mi><mn>2</mn></msubsup><mi>M</mi></mfrac>
+              <mfrac><mrow><mi>tanh</mi><mo>(</mo><mi>&kappa;</mi><mi>b</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow><mrow><mi>&kappa;</mi><mi>b</mi><mo>/</mo><mn>2</mn></mrow></mfrac>
+            </math>
+          </div>
+          <div class="eq-num">(4.2)</div>
+        </div>
+
+        <h3>4.2 Warum die einfache Gent-Lindley-Reihenschaltung (1/K) oft zu ungenau ist</h3>
+        <p>
+          In vielen Lehrbüchern findet sich die vereinfachte Reihenschaltung 1/E<sub>c</sub> = 1/[E(1 + 2S²)] + 1/K.
+          Wie Abbildung D.3 (rechts) zeigt, besitzt diese Näherung zwei systematische Schwächen:
+        </p>
+        <ul>
+          <li>Für dünne Schichten (S &rarr; &infin;) konvergiert sie gegen <strong>K</strong> statt gegen den korrekten Oedometermodul <strong>M = K + (4/3)G</strong> (bei &nu; = 0,40 ergibt sich dadurch &minus;21 % Fehler, bei &nu; = 0,35 sogar &minus;30 %!).</li>
+          <li>Für mittlere Formfaktoren (S = 5–15) bei Elastomeren (&nu; = 0,49–0,495) überschätzt sie die Steifigkeit um <strong>+10 % bis +15 %</strong>, weil sie die räumliche Bessel-Abklingfunktion durch eine pauschale Reihenschaltung ersetzt.</li>
+        </ul>
+
+        <figure class="doc-figure">
+          <img src="assets/figs/fig2_modellvergleich_fem.png" alt="Validierung des analytischen Modells gegen 2D-FEM und Vergleich mit Gent-Lindley" />
+          <figcaption>
+            <strong>Abbildung D.3:</strong> (A) Validierung von Gl. (3.5) gegen unabhängige 2D-axisymmetrische Q8-FEM-Rechnungen (mit selektiv reduzierter Volumenintegration gegen Locking).
+            (B) Direkter Vergleich mit den klassischen Gent-Lindley-Näherungen bei &nu; = 0,49.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- Chapter 5 -->
+      <section class="chapter-card" id="kap5-spannungen">
+        <p class="chapter-eyebrow">Kapitel 5</p>
+        <h2>Spannungsverteilung in der Klebfuge &amp; Kavitationsgefahr</h2>
+        <p>
+          Die analytische Lösung liefert nicht nur den globalen Modul E<sub>app</sub>, sondern auch die vollständige
+          dicken-gemittelte Spannungsverteilung über den Querschnitt (dargestellt in <strong>Abbildung 3</strong> der App).
+          Mit C = &minus;&lambda;<sub>L</sub>&varepsilon;<sub>0</sub> / [M&kappa;I<sub>0</sub>(&xi;) &minus; (2G/R)I<sub>1</sub>(&xi;)] gilt für die Kreisprobe:
+        </p>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mover><mi>&sigma;</mi><mo>&macr;</mo></mover><mi>z</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo>
+              <mo>=</mo>
+              <mi>M</mi><msub><mi>&varepsilon;</mi><mn>0</mn></msub>
+              <mo>+</mo>
+              <msub><mi>&lambda;</mi><mi>L</mi></msub><mi>C</mi><mi>&kappa;</mi><msub><mi>I</mi><mn>0</mn></msub><mo>(</mo><mi>&kappa;</mi><mi>r</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-num">(5.1)</div>
+        </div>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>&sigma;</mi><mi>h</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo>
+              <mo>=</mo>
+              <mfrac><mrow><msub><mover><mi>&sigma;</mi><mo>&macr;</mo></mover><mi>r</mi></msub><mo>+</mo><msub><mover><mi>&sigma;</mi><mo>&macr;</mo></mover><mi>&theta;</mi></msub><mo>+</mo><msub><mover><mi>&sigma;</mi><mo>&macr;</mo></mover><mi>z</mi></msub></mrow><mn>3</mn></mfrac>
+              <mo>=</mo>
+              <mi>K</mi><mrow><mo>[</mo><msub><mi>&varepsilon;</mi><mn>0</mn></msub><mo>+</mo><mi>C</mi><mi>&kappa;</mi><msub><mi>I</mi><mn>0</mn></msub><mo>(</mo><mi>&kappa;</mi><mi>r</mi><mo>)</mo><mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-num">(5.2)</div>
+        </div>
+
+        <div class="eq-box">
+          <div class="eq-math">
+            <math display="block">
+              <msub><mi>&tau;</mi><mrow><mi>r</mi><mi>z</mi></mrow></msub><mrow><mo>(</mo><mi>r</mi><mo>,</mo><mo>&plusmn;</mo><mfrac><mi>h</mi><mn>2</mn></mfrac><mo>)</mo></mrow>
+              <mo>=</mo>
+              <mo>&mp;</mo><mfrac><mrow><mn>6</mn><mi>G</mi></mrow><mi>h</mi></mfrac><mi>C</mi><msub><mi>I</mi><mn>1</mn></msub><mo>(</mo><mi>&kappa;</mi><mi>r</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-num">(5.3)</div>
+        </div>
+
+        <div class="callout callout-warn">
+          <strong>Praxiswarnung – Kavitation in elastischen Kopfzug-Klebungen (Gent &amp; Lindley 1959, Lindsey 1967):</strong><br/>
+          Im Zentrum dünner elastomerer Klebschichten ist die <strong>hydrostatische Zugspannung &sigma;<sub>h</sub></strong> extrem hoch,
+          während die gestaltändernde von-Mises-Vergleichsspannung &sigma;<sub>vM</sub> sehr klein bleibt (Mehrachsigkeit &eta; = &sigma;<sub>h</sub>/&sigma;<sub>vM</sub>
+          kann Werte von 10–30 erreichen gegenüber &eta; = 0,33 im einachsigen Zug!). Überschreitet &sigma;<sub>h</sub> die kritische Kavitationsschwelle
+          (&sigma;<sub>h,krit</sub> &approx; (5/6)&middot;E bei reinem Naturkautschuk bzw. ca. 0,8&middot;E bis 2&middot;E bei gefüllten PU- und Hybridpolymeren),
+          entstehen schlagartig innere Mikrokavitäten (Blasen/Hohlräume), was zum Abknicken der realen Kopfzug-Kurve und vorzeitigem Kohäsionsversagen führt.
+        </div>
+
+        <figure class="doc-figure">
+          <img src="assets/figs/fig4_spannungsverteilung_fuge.png" alt="Spannungsverteilung in der Klebfuge" />
+          <figcaption>
+            <strong>Abbildung D.4:</strong> Typisches Spannungsprofil einer dünnen Hybridpolymer-Kopfzugprobe (d = 20 mm, h = 1 mm, E = 2 MPa, &nu; = 0,49, &varepsilon; = 5 %):
+            Im Fugeninneren dominiert reiner hydrostatischer Zug (&sigma;<sub>h</sub> &approx; 97 % von &sigma;<sub>z</sub>), während die Grenzflächen-Schubspannung |&tau;<sub>rz</sub>| am freien Rand ihr Maximum erreicht.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- Chapter 6 -->
+      <section class="chapter-card" id="kap6-validierung">
+        <p class="chapter-eyebrow">Kapitel 6</p>
+        <h2>Unabhängige 2D-FEM-Validierung &amp; Modellgrenzen</h2>
+        <p>
+          Zur strengen physikalischen Absicherung wurden die analytischen Formeln gegen ein unabhängiges
+          <strong>2D-axisymmetrisches Finite-Elemente-Modell</strong> (biquadratische Q8-Elemente mit selektiv reduzierter 2&times;2-Volumenintegration
+          gegen Locking bis &nu; = 0,499) validiert:
+        </p>
+        <div class="table-scroll">
+          <table class="doc-table">
+            <thead>
+              <tr><th>Poissonzahl &nu;</th><th>Formfaktor S</th><th>2D-Q8-FEM (E<sub>app</sub>/E)</th><th>Simulator Gl. (3.5)</th><th>Abweichung</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>0,350 (steifes 2K-PU)</td><td>1,0 / 5,0 / 25,0</td><td>1,336 / 1,548 / 1,594</td><td>1,342 / 1,549 / 1,594</td><td>+0,49 % / +0,11 % / +0,01 %</td></tr>
+              <tr><td>0,450 (semi-strukt. PU)</td><td>1,0 / 5,0 / 25,0</td><td>1,932 / 3,313 / 3,695</td><td>1,948 / 3,323 / 3,697</td><td>+0,85 % / +0,30 % / +0,04 %</td></tr>
+              <tr><td>0,490 (Hybrid / 1K-PU)</td><td>1,0 / 5,0 / 25,0</td><td>2,639 / 11,197 / 15,822</td><td>2,669 / 11,276 / 15,837</td><td>+1,13 % / +0,71 % / +0,09 %</td></tr>
+              <tr><td>0,495 (weiches Hybrid)</td><td>1,0 / 5,0 / 25,0</td><td>2,790 / 17,758 / 30,086</td><td>2,822 / 17,917 / 30,120</td><td>+1,15 % / +0,90 % / +0,11 %</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Annahmen &amp; physikalische Gültigkeitsgrenzen</h3>
+        <ul>
+          <li><strong>Linear-elastischer Bereich:</strong> Kleine Dehnungen (typisch &varepsilon; &le; 5–10 %). Bei größeren Dehnungen zeigen PU- und Hybridpolymere hyperelastische Nichtlinearität (z. B. Mooney-Rivlin / Ogden), Viskoelastizität (Dehnraten- &amp; Temperaturabhängigkeit) und ggf. Kavitation.</li>
+          <li><strong>Starre Fügeteile:</strong> Gültig solange E<sub>Fügeteil</sub> &gg; 50&middot;E<sub>app</sub> (für Stahl/Aluminium und PU/Hybridpolymere hervorragend erfüllt).</li>
+          <li><strong>Kleine Formfaktoren (S &lt; 0,5):</strong> Bei sehr dicken Schichten (h &gt; d/2) ist das reale Einschnürungsprofil flacher als parabolisch (Horton, Tupholme &amp; Gover 2002); die Abweichung gegenüber 2D-FEM bleibt dennoch unter ca. 2–6 %.</li>
+          <li><strong>Numerische Stabilität:</strong> Alle Besselfunktionen werden über exponentiell skalierte Formen I<sub>0e</sub>(x) = e<sup>&minus;x</sup>I<sub>0</sub>(x) und I<sub>1e</sub>(x) = e<sup>&minus;x</sup>I<sub>1</sub>(x) ausgewertet – selbst bei extrem dünnen Schichten (&xi; &gt; 10<sup>4</sup>) treten keinerlei Überläufe auf.</li>
+        </ul>
+      </section>
+
+      <!-- Chapter 7 -->
+      <section class="chapter-card" id="kap7-literatur">
+        <p class="chapter-eyebrow">Kapitel 7</p>
+        <h2>Literatur &amp; Normen</h2>
+        <ol class="ref-list">
+          <li><strong>Gent, A. N., &amp; Lindley, P. B. (1959):</strong> <em>The Compression of Bonded Rubber Blocks.</em> Proceedings of the Institution of Mechanical Engineers, 173(1), 111–122. (Grundlegende Einführung des Formfaktors S und des Kavitationskriteriums).</li>
+          <li><strong>Gent, A. N., &amp; Lindley, P. B. (1959b):</strong> <em>Internal Rupture of Bonded Rubber Cylinders in Tension.</em> Proceedings of the Royal Society of London A, 249(1257), 195–205.</li>
+          <li><strong>Lindsey, G. H. (1967):</strong> <em>Triaxial Fracture Studies.</em> Journal of Applied Physics, 38(12), 4843–4852. (Experimentelle und theoretische Untersuchung der Triaxialität in PU-„Poker-Chip“-Kopfzugproben).</li>
+          <li><strong>Lindley, P. B. (1979):</strong> <em>Compression Moduli for Blocks of Soft Elastic Material Bonded to Rigid End Plates.</em> Journal of Strain Analysis for Engineering Design, 14(1), 11–16.</li>
+          <li><strong>Chalhoub, M. S., &amp; Kelly, J. M. (1990):</strong> <em>Effect of Bulk Compressibility on the Stiffness of Cylindrical Base Isolation Bearings.</em> International Journal of Solids and Structures, 26(7), 743–760.</li>
+          <li><strong>Gent, A. N. (1994):</strong> <em>Compression of Rubber Blocks.</em> Rubber Chemistry and Technology, 67(3), 549–558.</li>
+          <li><strong>Tsai, H.-C., &amp; Lee, C.-C. (1998):</strong> <em>Compressive Stiffness of Elastic Layers Bonded Between Rigid Plates.</em> International Journal of Solids and Structures, 35(23), 3053–3069. (Exakte kompressible Bessel- und Fourier-Lösungen für Kreis-, Rechteck- und Streifenschichten).</li>
+          <li><strong>Horton, J. M., Tupholme, G. E., &amp; Gover, M. J. C. (2002):</strong> <em>Axial Loading of Bonded Rubber Blocks.</em> ASME Journal of Applied Mechanics, 69(6), 836–843.</li>
+          <li><strong>Kelly, J. M., &amp; Konstantinidis, D. A. (2011):</strong> <em>Mechanics of Rubber Bearings for Seismic and Vibration Isolation.</em> John Wiley &amp; Sons, Chichester.</li>
+          <li><strong>Qiao, S., &amp; Lu, N. (2015):</strong> <em>Analytical Solutions for Bonded Elastically Compressible Layers.</em> International Journal of Solids and Structures, 58, 353–365.</li>
+          <li><strong>Habenicht, G. (2009):</strong> <em>Kleben – Grundlagen, Technologien, Anwendungen</em> (6. Aufl.). Springer-Verlag, Berlin/Heidelberg. (Standardwerk der Klebtechnik; Einfluss der Querkontraktionsbehinderung und Schichtdicke im Kopfzug).</li>
+          <li><strong>DIN EN 15870 / DIN EN ISO 6922:</strong> <em>Klebstoffe – Bestimmung der Zugfestigkeit von Stumpfklebungen (Kopfzugversuch).</em></li>
+        </ol>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      var btn = document.getElementById('btn-theme-toggle');
+      var icon = document.getElementById('theme-icon');
+      var label = document.getElementById('theme-label');
+
+      function syncBtn() {
+        var dark = document.documentElement.dataset.theme === 'dark';
+        if (btn) btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+        if (icon) icon.innerHTML = dark ? '&#9728;' : '&#9790;';
+        if (label) label.textContent = dark ? 'Hell' : 'Dunkel';
+      }
+      syncBtn();
+
+      if (btn) {
+        btn.addEventListener('click', function () {
+          var nextDark = document.documentElement.dataset.theme !== 'dark';
+          if (nextDark) {
+            document.documentElement.dataset.theme = 'dark';
+          } else {
+            delete document.documentElement.dataset.theme;
+          }
+          try { localStorage.setItem('qkb-theme', nextDark ? 'dark' : 'light'); } catch (_) {}
+          syncBtn();
+        });
+      }
+
+      // Instant Fragment Anchor Re-Alignment after images decode
+      window.addEventListener('load', function () {
+        if (window.location.hash && window.location.hash.length > 1) {
+          var target = document.getElementById(window.location.hash.slice(1));
+          if (target) {
+            target.scrollIntoView({ behavior: 'instant', block: 'start' });
+          }
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
