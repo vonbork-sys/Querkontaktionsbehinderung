@@ -24,7 +24,7 @@
       <div class="brand-badge" aria-hidden="true">E<sub>app</sub></div>
       <div>
         <h1>Querkontraktions-Simulator (Kopfzugversuch)</h1>
-        <p class="header-subtitle">Einfluss der Querkontraktionsbehinderung auf die scheinbare Steifigkeit von PU- &amp; Hybridpolymer-Klebungen</p>
+        <p class="header-subtitle">Runde Stumpfklebungen (DIN EN 15870) – Scheinbare Steifigkeit von PU &amp; Hybridpolymeren</p>
       </div>
     </div>
     <div class="header-actions">
@@ -42,6 +42,9 @@
       <a class="btn btn-outline" href="docs.html" target="_blank" rel="noopener noreferrer" title="Vollständige Dokumentation &amp; Herleitung im neuen Tab öffnen">
         Doku &amp; Theorie &#8599;
       </a>
+      <button type="button" id="btn-share-link" class="btn btn-outline" title="Aktuelle Parameter als teilbaren Link in die Zwischenablage kopieren">
+        Teilen
+      </button>
       <button type="button" id="btn-theme-toggle" class="btn btn-outline btn-theme" aria-pressed="false" title="Zwischen hellem und dunklem Design wechseln">
         <span id="theme-icon" aria-hidden="true">&#9790;</span>
         <span id="theme-label">Dunkel</span>
@@ -57,72 +60,34 @@
     <aside class="sidebar" aria-label="Eingabeparameter">
       <div id="validation-banner" class="banner banner-hidden" role="status" aria-live="polite"></div>
 
-      <!-- Section 1: Geometry (Bond Area & Bondline Thickness) -->
+      <!-- Section 1: Circular Specimen Geometry -->
       <section class="control-card">
         <div class="section-heading-row">
-          <h2>Klebfläche &amp; Schichtdicke</h2>
+          <h2>Prüfkörper &amp; Schichtdicke</h2>
           <a class="doc-badge" href="docs.html#eingaben-uebersicht" target="_blank" rel="noopener noreferrer" title="Zuordnung aller Eingaben zu den Formeln (neuer Tab)">?</a>
         </div>
 
-        <div class="seg-control" role="group" aria-label="Klebflächen-Geometrie">
-          <button type="button" class="seg-btn active" id="btn-shape-circle" data-shape="circle" title="Kreisrunder Prüfstempel nach DIN EN 15870 / ISO 6922">Kreisrund</button>
-          <button type="button" class="seg-btn" id="btn-shape-rect" data-shape="rect" title="Quadratische oder rechteckige Klebfläche (b × l)">Rechteckig</button>
+        <div class="input-group">
+          <div class="input-label-row">
+            <label for="inp-area-circle">Klebfläche A (kreisrund)</label>
+            <div class="num-unit">
+              <input type="number" id="inp-area-circle" value="314.2" min="5" max="12000" step="1" />
+              <span class="unit">mm²</span>
+            </div>
+          </div>
+          <input type="range" id="rng-area-circle" value="314.16" min="20" max="2000" step="5" aria-label="Klebfläche Slider" />
         </div>
 
-        <!-- Circular Inputs -->
-        <div id="geom-circle-fields">
-          <div class="input-group">
-            <div class="input-label-row">
-              <label for="inp-area-circle">Klebfläche A</label>
-              <div class="num-unit">
-                <input type="number" id="inp-area-circle" value="314.2" min="5" max="10000" step="1" />
-                <span class="unit">mm²</span>
-              </div>
+        <div class="input-group">
+          <div class="input-label-row">
+            <label for="inp-d">Stempel-Durchmesser d</label>
+            <div class="num-unit">
+              <input type="number" id="inp-d" value="20.0" min="2" max="120" step="0.5" />
+              <span class="unit">mm</span>
             </div>
-            <input type="range" id="rng-area-circle" value="314.16" min="20" max="2000" step="5" aria-label="Klebfläche Slider" />
           </div>
-
-          <div class="input-group">
-            <div class="input-label-row">
-              <label for="inp-d">Stempel-Durchmesser d</label>
-              <div class="num-unit">
-                <input type="number" id="inp-d" value="20.0" min="2" max="120" step="0.5" />
-                <span class="unit">mm</span>
-              </div>
-            </div>
-            <input type="range" id="rng-d" value="20" min="5" max="50" step="0.5" aria-label="Durchmesser Slider" />
-            <small class="hint-text">DIN EN 15870 / ISO 6922: typisch d = 15–25 mm</small>
-          </div>
-        </div>
-
-        <!-- Rectangular Inputs -->
-        <div id="geom-rect-fields" hidden>
-          <div class="input-group">
-            <div class="input-label-row">
-              <label for="inp-b">Breite b</label>
-              <div class="num-unit">
-                <input type="number" id="inp-b" value="20.0" min="2" max="150" step="0.5" />
-                <span class="unit">mm</span>
-              </div>
-            </div>
-            <input type="range" id="rng-b" value="20" min="5" max="60" step="0.5" aria-label="Breite b Slider" />
-          </div>
-
-          <div class="input-group">
-            <div class="input-label-row">
-              <label for="inp-l">Länge l</label>
-              <div class="num-unit">
-                <input type="number" id="inp-l" value="20.0" min="2" max="250" step="0.5" />
-                <span class="unit">mm</span>
-              </div>
-            </div>
-            <input type="range" id="rng-l" value="20" min="5" max="100" step="0.5" aria-label="Länge l Slider" />
-          </div>
-
-          <div class="chip-row">
-            <span class="chip-row-label">Fläche: <strong id="lbl-rect-area">400,0 mm²</strong></span>
-            <button type="button" id="btn-make-square" class="btn-link" title="Quadratische Klebfläche setzen (l = b)">Quadrat (l = b)</button>
-          </div>
+          <input type="range" id="rng-d" value="20" min="5" max="50" step="0.5" aria-label="Durchmesser Slider" />
+          <small class="hint-text">DIN EN 15870 / ISO 6922: typisch d = 15–25 mm</small>
         </div>
 
         <div class="divider"></div>
@@ -204,7 +169,70 @@
         </div>
       </section>
 
-      <!-- Section 3: Collapsible Advanced Settings -->
+      <!-- Section 3: Collapsible Back-Calculation (Laborpraxis: Messwert -> E, nu) -->
+      <details class="control-card advanced-card" id="backcalc-details">
+        <summary class="advanced-summary">
+          <span>&#8634; Rückrechnung (E, &nu;)</span>
+          <span class="advanced-toggle-pill"><span id="bc-toggle-label">Aufklappen</span> <span class="chevron" aria-hidden="true">&#9662;</span></span>
+        </summary>
+        <div class="advanced-body">
+          <div class="section-heading-row" style="margin-bottom:8px;">
+            <span class="hint-text" style="margin:0;">Aus gemessenem Kopfzug-E<sub>app</sub> den wahren Werkstoff-Modul bestimmen</span>
+            <a class="doc-badge" href="docs.html#kap6-rueckrechnung" target="_blank" rel="noopener noreferrer" title="Kapitel 6: Rückrechnung von E &amp; ν aus Kopfzug-Messungen (neuer Tab)">?</a>
+          </div>
+
+          <div class="seg-control" role="group" aria-label="Rückrechnungs-Modus">
+            <button type="button" class="seg-btn active" id="btn-bc-single" data-bc-mode="single">1 Messung (&nu; fest)</button>
+            <button type="button" class="seg-btn" id="btn-bc-dual" data-bc-mode="dual">2 Dicken (E &amp; &nu;)</button>
+          </div>
+
+          <!-- Mode A: Single measured E_app -->
+          <div id="bc-single-fields">
+            <div class="input-group">
+              <div class="input-label-row">
+                <label for="inp-bc-eapp">Gemessenes E<sub>app</sub></label>
+                <div class="num-unit">
+                  <input type="number" id="inp-bc-eapp" value="22.55" min="0.05" max="100000" step="0.1" />
+                  <span class="unit">MPa</span>
+                </div>
+              </div>
+              <small class="hint-text">Nutzt aktuelles d, h, &nu; und Fügeteil aus der Seitenleiste.</small>
+            </div>
+          </div>
+
+          <!-- Mode B: Two measured thicknesses -->
+          <div id="bc-dual-fields" hidden>
+            <div class="bc-grid">
+              <div class="bc-field">
+                <label for="inp-bc-h1">Dicke h<sub>1</sub> [mm]</label>
+                <input type="number" id="inp-bc-h1" value="0.50" min="0.05" max="30" step="0.05" />
+              </div>
+              <div class="bc-field">
+                <label for="inp-bc-e1">E<sub>app,1</sub> [MPa]</label>
+                <input type="number" id="inp-bc-e1" value="28.0" min="0.05" max="100000" step="0.1" />
+              </div>
+              <div class="bc-field">
+                <label for="inp-bc-h2">Dicke h<sub>2</sub> [mm]</label>
+                <input type="number" id="inp-bc-h2" value="2.00" min="0.05" max="30" step="0.05" />
+              </div>
+              <div class="bc-field">
+                <label for="inp-bc-e2">E<sub>app,2</sub> [MPa]</label>
+                <input type="number" id="inp-bc-e2" value="14.3" min="0.05" max="100000" step="0.1" />
+              </div>
+            </div>
+            <small class="hint-text" style="margin-bottom:6px;">Nutzt aktuelles d und Fügeteil; bestimmt &nu; und E eindeutig.</small>
+          </div>
+
+          <div class="backcalc-result" id="bc-result" aria-live="polite">
+            Wahrer E-Modul: <strong>–</strong>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-bc-apply" style="width:100%;margin-top:8px;">
+            In Simulator übernehmen
+          </button>
+        </div>
+      </details>
+
+      <!-- Section 4: Collapsible Advanced Settings -->
       <details class="control-card advanced-card" id="advanced-details">
         <summary class="advanced-summary">
           <span>&#9881; Erweitert</span>
@@ -215,12 +243,29 @@
             <div class="input-label-row">
               <label for="inp-max-strain">Max. Dehnung &epsilon;<sub>max</sub></label>
               <div class="num-unit">
-                <input type="number" id="inp-max-strain" value="10" min="1" max="25" step="1" />
+                <input type="number" id="inp-max-strain" value="10" min="0.5" max="25" step="0.5" />
                 <span class="unit">%</span>
               </div>
             </div>
-            <input type="range" id="rng-max-strain" value="10" min="1" max="20" step="1" aria-label="Maximale Dehnung Slider" />
-            <small class="hint-text">Linear-elastischer Bereich (typisch 2–10 % für PU/Hybride)</small>
+            <input type="range" id="rng-max-strain" value="10" min="1" max="25" step="0.5" aria-label="Maximale Dehnung Slider" />
+            <small class="hint-text">Legt X-Achse (Abb. 1) &amp; Auswertung (Abb. 3) fest</small>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="input-group">
+            <div class="input-label-row">
+              <label for="sel-substrate">Fügeteil <a class="doc-inline" href="docs.html#kap4-vergleich" target="_blank" rel="noopener noreferrer" title="Kapitel 4: Nachgiebigkeit elastischer Fügeteile (neuer Tab)">?</a></label>
+              <select id="sel-substrate" class="compact-select">
+                <option value="rigid" selected>Ideal starr (Referenz)</option>
+                <option value="steel">Stahl (210 GPa)</option>
+                <option value="alu">Aluminium (70 GPa)</option>
+                <option value="glass">Glas (70 GPa)</option>
+                <option value="gfrp">GFK-Laminat (18 GPa)</option>
+                <option value="plastic">Kunststoff PC/ABS (2,5 GPa)</option>
+              </select>
+            </div>
+            <small class="hint-text" id="substrate-hint">Querkontraktion des Fügeteils entspannt die Klebfuge bei steifen 2K-PU.</small>
           </div>
 
           <div class="divider"></div>
@@ -228,13 +273,21 @@
           <div class="input-group">
             <div class="input-label-row">
               <label for="sel-y-mode">Y-Achse (Abb. 1)</label>
-              <select id="sel-y-mode" style="padding:3px 6px;border-radius:5px;border:1px solid var(--border-strong);background:var(--bg-input);color:var(--text-main);font-size:12px;">
+              <select id="sel-y-mode" class="compact-select">
                 <option value="stress" selected>Spannung &sigma; [MPa]</option>
                 <option value="force">Zugkraft F [kN]</option>
               </select>
             </div>
           </div>
 
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-show-cavitation" checked />
+            <span>Kavitationsgrenze &epsilon;<sub>kav</sub> (Gent-Lindley 5/2&middot;G) in Abb. 1 markieren</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-show-neohooke" />
+            <span>Hyperelastisch (kompress. Neo-Hooke, große Dehnungen) in Abb. 1 vergleichen</span>
+          </label>
           <label class="checkbox-row">
             <input type="checkbox" id="chk-show-oedometric" />
             <span>Oedometrische Obergrenze (M&middot;&epsilon;, S &rarr; &infin;) in Abb. 1 anzeigen</span>
@@ -270,7 +323,7 @@
         <section class="chart-card tab-panel active" id="panel-fig1" role="tabpanel" aria-labelledby="tab-fig1">
           <div class="card-header">
             <div>
-              <h2>Abbildung 1: Lineare Spannungs-Dehnungs-Kurve im Kopfzugversuch</h2>
+              <h2>Abbildung 1: Spannungs-Dehnungs-Kurve im Kopfzugversuch</h2>
               <p class="card-subtitle" id="sub-fig1">Vergleich zwischen behinderter Klebschicht (E<sub>app</sub>) und unbehindertem Werkstoff (E)</p>
             </div>
             <div class="card-toolbar">
@@ -284,12 +337,16 @@
             <div class="plot-col">
               <div class="plot-action-bar">
                 <div class="stiffening-callout">
-                  <span>Steifigkeitsgewinn durch Querkontraktionsbehinderung:</span>
+                  <span>Steifigkeitsgewinn:</span>
                   <span class="stiffening-badge" id="badge-stiffening">11,28 &times;</span>
+                  <span class="meas-pill btn-hidden" id="meas-fit-pill" title="Linearer Anfangs-Modul der importierten Messdaten"></span>
                 </div>
                 <div class="compare-actions">
-                  <button type="button" class="btn btn-xs" id="btn-pin-fig1" title="Aktuelle Kopfzug-Kurve im Diagramm fixieren, um verschiedene Dicken, Flächen oder ν direkt zu vergleichen">+ Kurve merken</button>
+                  <button type="button" class="btn btn-xs" id="btn-pin-fig1" title="Aktuelle Kopfzug-Kurve fixieren, um verschiedene Dicken, Durchmesser, E oder ν direkt zu vergleichen">+ Kurve merken</button>
                   <button type="button" class="btn btn-xs btn-hidden" id="btn-clear-pins-fig1" title="Alle gemerkten Vergleichskurven entfernen">Leeren</button>
+                  <button type="button" class="btn btn-xs" id="btn-import-csv" title="Eigene Labor-Messdaten (2 Spalten: Dehnung [%], Spannung [MPa]) als CSV/TXT überlagern">+ Messdaten</button>
+                  <button type="button" class="btn btn-xs btn-hidden" id="btn-clear-csv" title="Importierte Messdaten entfernen">&times; CSV</button>
+                  <input type="file" id="inp-csv-file" accept=".csv,.txt,.tsv" hidden />
                 </div>
               </div>
               <div id="plot-stress-strain" class="plot-container plot-tab-split"></div>
@@ -304,7 +361,7 @@
                 <!-- Live SVG injected by Specimen2D -->
               </div>
               <p class="specimen-caption" id="specimen-caption">
-                Die dünne Klebschicht haftet an starren Fügeteilen: Nur im schmalen Randbereich kann das Material frei einschnüren.
+                Die dünne Klebschicht haftet an den Fügeteilen: Nur im schmalen Randbereich kann das Material frei einschnüren.
               </p>
             </aside>
           </div>
@@ -322,7 +379,7 @@
                 <button type="button" class="pill-toggle subview-btn active" data-fig2-view="thickness" title="E_app/E über Klebschichtdicke h">Über Dicke h</button>
                 <button type="button" class="pill-toggle subview-btn" data-fig2-view="poisson" title="E_app/E über Formfaktor S für verschiedene Poissonzahlen ν">Über Formfaktor S (&nu;-Schar)</button>
               </div>
-              <a class="doc-pill" href="docs.html#kap4-vergleich" target="_blank" rel="noopener noreferrer" title="Kapitel 4: Einfluss von Formfaktor S, Poissonzahl ν &amp; Modellvergleich (neuer Tab)">Theorie: S &amp; &nu; &#8599;</a>
+              <a class="doc-pill" href="docs.html#kap4-vergleich" target="_blank" rel="noopener noreferrer" title="Kapitel 4: Gent-Lindley-Vergleich &amp; elastische Fügeteile (neuer Tab)">Theorie: S &amp; &nu; &#8599;</a>
               <button type="button" class="btn btn-outline btn-sm" id="btn-csv-fig2">CSV</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-png-fig2">PNG</button>
             </div>
@@ -335,15 +392,15 @@
           <div class="card-header">
             <div>
               <h2>Abbildung 3: Spannungsverteilung im Klebfugen-Querschnitt</h2>
-              <p class="card-subtitle" id="sub-fig3">Normalspannung &sigma;<sub>z</sub>, hydrostatischer Zug &sigma;<sub>h</sub>, von-Mises &sigma;<sub>vM</sub> &amp; Grenzflächenschub &tau; bei &epsilon;<sub>max</sub></p>
+              <p class="card-subtitle" id="sub-fig3">Normalspannung &sigma;<sub>z</sub>, hydrostatischer Zug &sigma;<sub>h</sub>, von-Mises &sigma;<sub>vM</sub> (inkl. Schub) &amp; Grenzflächenschub &tau; bei &epsilon;<sub>max</sub></p>
             </div>
             <div class="card-toolbar">
               <a class="doc-pill" href="docs.html#kap5-spannungen" target="_blank" rel="noopener noreferrer" title="Kapitel 5: Mehrachsiger Spannungszustand &amp; Kavitation (neuer Tab)">Theorie: Spannungen &#8599;</a>
               <div class="curve-toggles" role="group" aria-label="Spannungskomponenten ein-/ausblenden">
                 <button type="button" class="pill-toggle stress-toggle active" data-stress="sz" title="Axiale Normalspannung σ_z">&sigma;<sub>z</sub></button>
                 <button type="button" class="pill-toggle stress-toggle active" data-stress="sh" title="Hydrostatische Zugspannung σ_h">&sigma;<sub>h</sub></button>
-                <button type="button" class="pill-toggle stress-toggle active" data-stress="svm" title="Von-Mises-Vergleichsspannung σ_vM">&sigma;<sub>vM</sub></button>
-                <button type="button" class="pill-toggle stress-toggle active" data-stress="tau" title="Grenzflächen-Schubspannung τ_rz">|&tau;<sub>Grenz</sub>|</button>
+                <button type="button" class="pill-toggle stress-toggle active" data-stress="svm" title="RMS-Von-Mises-Vergleichsspannung σ_vM (inkl. Schub τ_rz)">&sigma;<sub>vM</sub></button>
+                <button type="button" class="pill-toggle stress-toggle active" data-stress="tau" title="Grenzflächen-Schubspannung |τ_rz(r, h/2)|">|&tau;<sub>Grenz</sub>|</button>
               </div>
               <button type="button" class="btn btn-outline btn-sm" id="btn-csv-fig3">CSV</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-png-fig3">PNG</button>
@@ -379,10 +436,10 @@
         <div class="kpi-item">
           <span class="kpi-label">Oedometermodul M (S &rarr; &infin;) <a class="doc-inline" href="docs.html#kap3-theorie" target="_blank" rel="noopener noreferrer" title="Kapitel 3: Oedometermodul M (neuer Tab)">?</a></span>
           <strong class="kpi-value" id="kpi-m">–</strong>
-          <span class="kpi-sub" id="kpi-m-sub">Behinderungsgrad: –</span>
+          <span class="kpi-sub" id="kpi-m-sub">Auslastung: –</span>
         </div>
         <div class="kpi-item">
-          <span class="kpi-label">Kern-Hydrostatik &sigma;<sub>h,max</sub> <a class="doc-inline" href="docs.html#kap5-spannungen" target="_blank" rel="noopener noreferrer" title="Kapitel 5: Hydrostatischer Zug &amp; Mehrachsigkeit (neuer Tab)">?</a></span>
+          <span class="kpi-label">Kern-Hydrostatik &sigma;<sub>h,max</sub> <a class="doc-inline" href="docs.html#kap5-spannungen" target="_blank" rel="noopener noreferrer" title="Kapitel 5: Hydrostatischer Zug &amp; Kavitation (neuer Tab)">?</a></span>
           <strong class="kpi-value" id="kpi-hydro">–</strong>
           <span class="kpi-sub" id="kpi-hydro-sub">Mehrachsigkeit &eta; = –</span>
         </div>

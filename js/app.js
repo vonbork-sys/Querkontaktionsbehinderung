@@ -1,5 +1,6 @@
 /* ==========================================================================
    Querkontraktions-Simulator (Kopfzugversuch) – UI Controller & Plotly Plots
+   Circular DIN EN 15870 / ISO 6922 butt-joint specimens
    ========================================================================== */
 
 (function () {
@@ -13,28 +14,31 @@
      ------------------------------------------------------------------------ */
 
   var state = {
-    shape: 'circle',
     d: 20.0,
-    b: 20.0,
-    l: 20.0,
     h: 1.0,
     E: 2.0,
     nu: 0.490,
     maxStrainPct: 10.0,
+    substrate: 'rigid',
     yMode: 'stress', // 'stress' | 'force'
+    showCavitation: true,
+    showNeoHooke: false,
     showOedometric: false,
     showGL: false,
     showDeform: true,
     activeTab: 'fig1',
     fig2View: 'thickness', // 'thickness' | 'poisson'
     stressCurves: { sz: true, sh: true, svm: true, tau: true },
-    pinnedFig1: []
+    pinnedFig1: [],
+    bcMode: 'single', // 'single' | 'dual'
+    bcLastResult: null,
+    measuredData: null // { name, strainPct[], sigma[], fittedEapp }
   };
 
   var latestModel = null;
 
   /* ------------------------------------------------------------------------
-     2. Formatting Helpers (German decimal comma for display, dot for CSV/inputs)
+     2. Formatting Helpers (German decimal comma for display & Excel CSV)
      ------------------------------------------------------------------------ */
 
   function fmtDE(val, dec) {
@@ -43,11 +47,15 @@
     return val.toFixed(d).replace('.', ',');
   }
 
+  function fmtStrainPct(val) {
+    if (!isFinite(val)) return '–';
+    return Math.abs(val - Math.round(val)) < 1e-6 ? fmtDE(val, 0) : fmtDE(val, 1);
+  }
+
   function fmtModulus(val) {
     if (!isFinite(val)) return '–';
     if (val >= 1000) return fmtDE(val, 0) + ' MPa';
     if (val >= 100) return fmtDE(val, 1) + ' MPa';
-    if (val >= 10) return fmtDE(val, 2) + ' MPa';
     return fmtDE(val, 2) + ' MPa';
   }
 
@@ -66,14 +74,13 @@
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(function () {
       el.classList.remove('show');
-    }, 2400);
+    }, 2600);
   }
 
   /* ------------------------------------------------------------------------
      3. Nonlinear Poisson Slider Mapping
         Maps slider s in [0, 100] smoothly to nu in [0.25, 0.499] with high
-        resolution in the elastomer-critical region 0.45..0.499:
-        u = 1 - s/100 in [0, 1],  0.5 - nu = 0.001 * 250^(u^1.6)
+        resolution in the elastomer-critical region 0.45..0.499.
      ------------------------------------------------------------------------ */
 
   function sliderToNu(s) {
@@ -138,6 +145,7 @@
       amber: '#fbbf24',
       red: '#f87171',
       purple: '#c084fc',
+      orange: '#fb923c',
       slate: '#94a3b8',
       pins: ['#f472b6', '#a78bfa', '#fb923c', '#34d399', '#facc15']
     } : {
@@ -153,13 +161,107 @@
       amber: '#d97706',
       red: '#dc2626',
       purple: '#7c3aed',
+      orange: '#ea580c',
       slate: '#64748b',
       pins: ['#db2777', '#7c3aed', '#ea580c', '#059669', '#ca8a04']
     };
   }
 
   /* ------------------------------------------------------------------------
-     5. Input Synchronization & Validation
+     5. URL State Sharing (?d=...&h=...&E=...&nu=...&eps=...&sub=...)
+     ------------------------------------------------------------------------ */
+
+  function loadStateFromURL() {
+    var qs = window.location.search;
+    if (!qs || qs.length < 2) return false;
+    var params;
+    try {
+      params = new URLSearchParams(qs);
+    } catch (_) {
+      return false;
+    }
+    var loaded = false;
+    function readNum(key, min, max, setter) {
+      if (!params.has(key)) return;
+      var v = parseFloat(params.get(key));
+      if (isFinite(v)) {
+        setter(Math.max(min, Math.min(max, v)));
+        loaded = true;
+      }
+    }
+    readNum('d', 2, 120, function (v) { state.d = v; });
+    readNum('h', 0.05, 30, function (v) { state.h = v; });
+    readNum('E', 0.1, 5000, function (v) { state.E = v; });
+    readNum('nu', 0.0, 0.499, function (v) { state.nu = v; });
+    readNum('eps', 0.5, 25, function (v) { state.maxStrainPct = v; });
+
+    if (params.has('sub') && M.SUBSTRATES[params.get('sub')]) {
+      state.substrate = params.get('sub');
+      loaded = true;
+    }
+    if (params.get('y') === 'force') state.yMode = 'force';
+    if (params.get('nh') === '1') state.showNeoHooke = true;
+    if (params.get('oed') === '1') state.showOedometric = true;
+    if (params.get('gl') === '1') state.showGL = true;
+    if (params.get('cav') === '0') state.showCavitation = false;
+    return loaded;
+  }
+
+  function buildShareURL() {
+    var base = window.location.href.split('?')[0].split('#')[0];
+    var parts = [
+      'd=' + state.d.toFixed(1),
+      'h=' + state.h.toFixed(2),
+      'E=' + (state.E >= 100 ? state.E.toFixed(0) : state.E.toFixed(2)),
+      'nu=' + state.nu.toFixed(3),
+      'eps=' + state.maxStrainPct
+    ];
+    if (state.substrate !== 'rigid') parts.push('sub=' + state.substrate);
+    if (state.yMode === 'force') parts.push('y=force');
+    if (state.showNeoHooke) parts.push('nh=1');
+    if (state.showOedometric) parts.push('oed=1');
+    if (state.showGL) parts.push('gl=1');
+    if (!state.showCavitation) parts.push('cav=0');
+    return base + '?' + parts.join('&');
+  }
+
+  function copyShareLink() {
+    var url = buildShareURL();
+    try {
+      if (window.history && window.history.replaceState && window.location.protocol !== 'file:') {
+        window.history.replaceState(null, '', '?' + url.split('?')[1]);
+      }
+    } catch (_) {}
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        showToast('Parameter-Link in die Zwischenablage kopiert');
+      }).catch(function () {
+        fallbackCopy(url);
+      });
+    } else {
+      fallbackCopy(url);
+    }
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast('Parameter-Link in die Zwischenablage kopiert');
+    } catch (_) {
+      window.prompt('Link manuell kopieren:', text);
+    }
+    document.body.removeChild(ta);
+  }
+
+  /* ------------------------------------------------------------------------
+     6. Input Synchronization & Validation
      ------------------------------------------------------------------------ */
 
   function setValIfNotFocused(id, val) {
@@ -171,33 +273,22 @@
   }
 
   function syncControlsFromState(forceAll) {
-    // Geometry switcher
-    document.getElementById('btn-shape-circle').classList.toggle('active', state.shape === 'circle');
-    document.getElementById('btn-shape-rect').classList.toggle('active', state.shape === 'rect');
-    document.getElementById('geom-circle-fields').hidden = (state.shape !== 'circle');
-    document.getElementById('geom-rect-fields').hidden = (state.shape !== 'rect');
-
     function setNum(id, val) {
+      var el = document.getElementById(id);
+      if (!el) return;
       if (forceAll) {
-        document.getElementById(id).value = val;
+        el.value = val;
       } else {
         setValIfNotFocused(id, val);
       }
     }
 
-    // Circular fields
+    // Circular Area <-> Diameter fields
     var areaC = Math.PI * (state.d / 2) * (state.d / 2);
     setNum('inp-d', state.d.toFixed(1));
     document.getElementById('rng-d').value = Math.max(5, Math.min(50, state.d));
     setNum('inp-area-circle', areaC.toFixed(1));
     document.getElementById('rng-area-circle').value = Math.max(20, Math.min(2000, areaC));
-
-    // Rectangular fields
-    setNum('inp-b', state.b.toFixed(1));
-    document.getElementById('rng-b').value = Math.max(5, Math.min(60, state.b));
-    setNum('inp-l', state.l.toFixed(1));
-    document.getElementById('rng-l').value = Math.max(5, Math.min(100, state.l));
-    document.getElementById('lbl-rect-area').textContent = fmtDE(state.b * state.l, 1) + ' mm²';
 
     // Thickness h
     setNum('inp-h', state.h.toFixed(2));
@@ -219,10 +310,13 @@
       btn.classList.toggle('active', Math.abs(v - state.nu) < 0.0006);
     });
 
-    // Advanced
+    // Advanced controls
     setNum('inp-max-strain', state.maxStrainPct);
-    document.getElementById('rng-max-strain').value = Math.max(1, Math.min(20, state.maxStrainPct));
+    document.getElementById('rng-max-strain').value = Math.max(1, Math.min(25, state.maxStrainPct));
+    document.getElementById('sel-substrate').value = state.substrate;
     document.getElementById('sel-y-mode').value = state.yMode;
+    document.getElementById('chk-show-cavitation').checked = state.showCavitation;
+    document.getElementById('chk-show-neohooke').checked = state.showNeoHooke;
     document.getElementById('chk-show-oedometric').checked = state.showOedometric;
     document.getElementById('chk-show-gl').checked = state.showGL;
     document.getElementById('chk-show-deform').checked = state.showDeform;
@@ -234,13 +328,16 @@
     var warnings = [];
 
     if (state.nu >= 0.498) {
-      warnings.push('Sehr hohe Poissonzahl (ν ≥ 0,498): Extrem hohe Hydrostatik-Spannungen – reale Elastomere neigen bereits bei kleinen Dehnungen zu Kavitation.');
+      warnings.push('Sehr hohe Poissonzahl (ν ≥ 0,498): Extrem hoher hydrostatischer Zug – reale Elastomere neigen bereits bei sehr kleinen Dehnungen zu Kavitation.');
+    }
+    if (model.apparent.substrateReductionPct >= 5.0) {
+      warnings.push('Elastisches Fügeteil (' + model.substrate.shortName + '): Querkontraktion des Substrats reduziert E_app um ' + fmtDE(model.apparent.substrateReductionPct, 1) + ' % gegenüber ideal starren Stempeln.');
     }
     if (model.geometry.S < 0.5) {
       warnings.push('Niedriger Formfaktor (S < 0,5): Sehr dicke Klebschicht – kaum Querkontraktionsbehinderung (E_app ≈ E).');
     }
-    if (state.maxStrainPct > 10) {
-      warnings.push('Dehnung > 10 %: Hinweis – reale PU- und Hybridpolymere werden oberhalb ~5–10 % zunehmend nichtlinear (Hyperelastizität / Viskoelastizität).');
+    if (state.maxStrainPct > 10 && !state.showNeoHooke) {
+      warnings.push('Dehnung > 10 %: Hinweis – reale PU-/Hybridpolymere verhalten sich oberhalb ~5–10 % nichtlinear (Tipp: unter „Erweitert“ Neo-Hooke-Kurve zuschalten).');
     }
 
     if (warnings.length > 0) {
@@ -253,7 +350,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     6. Update Readouts & KPI Strip
+     7. Update Readouts, Back-Calculation & KPI Strip
      ------------------------------------------------------------------------ */
 
   function updateReadouts(model) {
@@ -261,21 +358,30 @@
     var ec = model.elastic;
     var app = model.apparent;
     var sp = model.stressProfile;
+    var sub = model.substrate;
+    var isRigid = !isFinite(sub.E) || sub.E > 1e12;
 
-    // Sidebar readouts
-    var aspectLabel = geom.shape === 'circle' ? 'd/h' : 'b/h';
-    document.getElementById('geom-readout').innerHTML =
-      '<span>Formfaktor S = <strong id="ro-s">' + fmtDE(geom.S, 2) + '</strong></span>' +
-      '<span>' + aspectLabel + ' = <strong id="ro-aspect">' + fmtDE(geom.aspectWidthToH, 1) + '</strong></span>';
+    // Sidebar readouts (preserving IDs cleanly)
+    document.getElementById('ro-s').textContent = fmtDE(geom.S, 2);
+    document.getElementById('ro-aspect').textContent = fmtDE(geom.aspectWidthToH, 1);
 
     document.getElementById('ro-g').textContent = fmtModulus(ec.G);
     document.getElementById('ro-k').textContent = fmtModulus(ec.K);
-    document.getElementById('ro-m').textContent = fmtModulus(ec.M);
+    document.getElementById('ro-m').textContent = fmtModulus(isRigid ? ec.M : app.M_eff);
+
+    // Substrate hint in Advanced
+    var subHint = document.getElementById('substrate-hint');
+    if (subHint) {
+      if (isRigid) {
+        subHint.textContent = 'Ideal starr (u_r = 0 an Grenzfläche) – Referenz für Stahl/Alu bei weichen Klebstoffen.';
+      } else {
+        subHint.textContent = sub.shortName + ' (ν_s = ' + fmtDE(sub.nu, 2) + '): E_app-Reduktion durch Fügeteil-Querkontraktion = −' + fmtDE(app.substrateReductionPct, 1) + ' %.';
+      }
+    }
 
     // Tab 1 callout & 2D specimen pill
     document.getElementById('badge-stiffening').textContent = fmtDE(app.stiffeningFactor, 2) + ' ×';
-    document.getElementById('specimen-ratio-pill').textContent =
-      (geom.shape === 'circle' ? 'd : h = ' : 'b : h = ') + fmtDE(geom.aspectWidthToH, 1) + ' : 1';
+    document.getElementById('specimen-ratio-pill').textContent = 'd : h = ' + fmtDE(geom.aspectWidthToH, 1) + ' : 1';
 
     var capText = geom.S >= 3
       ? 'Stark behinderte dünne Klebschicht (S = ' + fmtDE(geom.S, 2) + '): Im Kern baut sich ein 3-achsiger hydrostatischer Zugspannungszustand auf.'
@@ -290,33 +396,188 @@
     document.getElementById('info-eta-max').textContent = fmtDE(sp.maxTriaxiality, 2);
 
     var cavTag = document.getElementById('info-cav-tag');
-    if (sp.maxSigmaH > sp.cavitationEstimate && state.nu >= 0.45) {
+    if (ec.nu < 0.45) {
+      cavTag.className = 'cav-tag cav-neutral';
+      cavTag.textContent = 'Bei ν < 0,45 i. d. R. kein elastomeres Kavitationsversagen (Schub/Sprödbruch dominiert)';
+    } else if (sp.maxSigmaH > sp.cavitationEstimate) {
       cavTag.className = 'cav-tag cav-high';
-      cavTag.textContent = 'Kavitationsrisiko erhöht (σ_h > 5/6·E = ' + fmtStress(sp.cavitationEstimate) + ')';
+      cavTag.textContent = 'Kavitationsrisiko erhöht (σ_h > 5/2·G = ' + fmtStress(sp.cavitationEstimate) + ' ab ε_kav ≈ ' + fmtDE(sp.epsCavPct, 1) + ' %)';
     } else {
       cavTag.className = 'cav-tag cav-low';
-      cavTag.textContent = 'Unterhalb Gent-Lindley-Kavitationsschwelle (5/6·E = ' + fmtStress(sp.cavitationEstimate) + ')';
+      cavTag.textContent = 'Unterhalb Kavitationsschwelle (5/2·G = ' + fmtStress(sp.cavitationEstimate) + (sp.epsCavPct !== null ? ', ε_kav ≈ ' + fmtDE(sp.epsCavPct, 1) + ' %' : '') + ')';
     }
 
     // Bottom KPI Strip
     document.getElementById('kpi-eapp').textContent = fmtModulus(app.E_app);
-    document.getElementById('kpi-eapp-sub').textContent = 'Unbehindert: E = ' + fmtModulus(ec.E);
+    document.getElementById('kpi-eapp-sub').textContent = (!isRigid && app.substrateReductionPct >= 0.5)
+      ? ('Starr: ' + fmtModulus(app.E_app_rigid) + ' (−' + fmtDE(app.substrateReductionPct, 1) + ' %)')
+      : ('Unbehindert: E = ' + fmtModulus(ec.E));
 
     document.getElementById('kpi-ratio').textContent = fmtDE(app.stiffeningFactor, 2) + ' ×';
-    document.getElementById('kpi-ratio-sub').textContent = 'Max. Oedometer: ' + fmtDE(ec.M / ec.E, 2) + ' ×';
+    document.getElementById('kpi-ratio-sub').textContent = 'Max. Oedometer: ' + fmtDE(app.M_eff / ec.E, 2) + ' ×';
 
     document.getElementById('kpi-shape').textContent = 'S = ' + fmtDE(geom.S, 2);
-    document.getElementById('kpi-shape-sub').textContent = 'A = ' + fmtDE(geom.A, 0) + ' mm² | h = ' + fmtDE(geom.h, 2) + ' mm';
+    document.getElementById('kpi-shape-sub').textContent = 'A = ' + fmtDE(geom.A, 1) + ' mm² | h = ' + fmtDE(geom.h, 2) + ' mm';
 
-    document.getElementById('kpi-m').textContent = fmtModulus(ec.M);
+    document.getElementById('kpi-m').textContent = fmtModulus(app.M_eff);
     document.getElementById('kpi-m-sub').textContent = 'Auslastung: ' + fmtDE(app.confinementPct, 1) + ' %';
 
     document.getElementById('kpi-hydro').textContent = fmtStress(sp.maxSigmaH);
-    document.getElementById('kpi-hydro-sub').textContent = 'bei ' + fmtDE(sp.epsPct, 0) + ' % | η = ' + fmtDE(sp.maxTriaxiality, 2);
+    var cavSuffix = (sp.epsCavPct !== null && sp.epsCavPct <= 50)
+      ? (' | ε_kav ≈ ' + fmtDE(sp.epsCavPct, 1) + ' %')
+      : '';
+    document.getElementById('kpi-hydro-sub').textContent = 'bei ' + fmtStrainPct(sp.epsPct) + ' % | η = ' + fmtDE(sp.maxTriaxiality, 2) + cavSuffix;
+
+    // Keep Back-Calculation live result updated when geometry/nu/substrate changes
+    updateBackCalc();
+  }
+
+  function updateBackCalc() {
+    var resEl = document.getElementById('bc-result');
+    var applyBtn = document.getElementById('btn-bc-apply');
+    if (!resEl || !applyBtn) return;
+
+    var res;
+    if (state.bcMode === 'single') {
+      var eMeas = parseFloat(document.getElementById('inp-bc-eapp').value);
+      res = M.backCalcEFromMeasured(eMeas, state.d, state.h, state.nu, state.substrate);
+      state.bcLastResult = res;
+      if (res.ok) {
+        resEl.className = 'backcalc-result';
+        resEl.innerHTML = 'Wahrer E-Modul: <strong>' + fmtModulus(res.E) + '</strong><br/>' +
+          '<span>Korrekturfaktor E<sub>app</sub>/E = ' + fmtDE(res.stiffeningFactor, 2) + '× (S = ' + fmtDE(res.S, 2) + ', ν = ' + fmtDE(res.nu, 3) + ')</span>';
+        applyBtn.disabled = false;
+      } else {
+        resEl.className = 'backcalc-result backcalc-err';
+        resEl.textContent = res.error;
+        applyBtn.disabled = true;
+      }
+    } else {
+      var h1 = parseFloat(document.getElementById('inp-bc-h1').value);
+      var e1 = parseFloat(document.getElementById('inp-bc-e1').value);
+      var h2 = parseFloat(document.getElementById('inp-bc-h2').value);
+      var e2 = parseFloat(document.getElementById('inp-bc-e2').value);
+      res = M.backCalcENuFromTwoThicknesses(e1, h1, e2, h2, state.d, state.substrate);
+      state.bcLastResult = res;
+      if (res.ok) {
+        resEl.className = 'backcalc-result';
+        resEl.innerHTML = 'Wahrer E-Modul: <strong>' + fmtModulus(res.E) + '</strong> · Poissonzahl: <strong>ν = ' + fmtDE(res.nu, 4) + '</strong><br/>' +
+          '<span>Verhältnis E<sub>app,1</sub>/E<sub>app,2</sub> = ' + fmtDE(res.ratioMeas, 2) + '× (S₁=' + fmtDE(res.S1, 1) + ', S₂=' + fmtDE(res.S2, 1) + ')</span>';
+        applyBtn.disabled = false;
+      } else {
+        resEl.className = 'backcalc-result backcalc-err';
+        resEl.textContent = res.error;
+        applyBtn.disabled = true;
+      }
+    }
   }
 
   /* ------------------------------------------------------------------------
-     7. Plot Renderers (Plotly)
+     8. CSV Measurement Import (2 columns: strain [% or -], stress [MPa])
+     ------------------------------------------------------------------------ */
+
+  function parseGermanOrEnglishNumber(token) {
+    var s = token.trim().replace(/^["']|["']$/g, '');
+    if (!s) return NaN;
+    // Handle German decimal comma when no dot present (e.g. "2,35")
+    if (s.indexOf(',') !== -1 && s.indexOf('.') === -1) {
+      s = s.replace(',', '.');
+    }
+    return Number(s);
+  }
+
+  function parseMeasuredCSV(text, filename) {
+    var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    var rawX = [];
+    var rawY = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line || line.charAt(0) === '#') continue;
+      // Detect separator: semicolon, tab, comma (only if no semicolon), or whitespace
+      var parts;
+      if (line.indexOf(';') !== -1) {
+        parts = line.split(';');
+      } else if (line.indexOf('\t') !== -1) {
+        parts = line.split('\t');
+      } else if (line.indexOf(',') !== -1) {
+        parts = line.split(',');
+      } else {
+        parts = line.split(/\s+/);
+      }
+      if (parts.length < 2) continue;
+      var x = parseGermanOrEnglishNumber(parts[0]);
+      var y = parseGermanOrEnglishNumber(parts[1]);
+      if (isFinite(x) && isFinite(y)) {
+        rawX.push(x);
+        rawY.push(y);
+      }
+    }
+    if (rawX.length < 2) {
+      return { ok: false, error: 'Mindestens 2 gültige Wertepaare (Dehnung; Spannung) erforderlich.' };
+    }
+
+    // Auto-detect if strain is fractional (max <= 0.45) vs percent
+    var maxX = 0;
+    for (var j = 0; j < rawX.length; j++) {
+      if (Math.abs(rawX[j]) > maxX) maxX = Math.abs(rawX[j]);
+    }
+    var scaleToPct = maxX <= 0.45 ? 100.0 : 1.0;
+    var strainPct = rawX.map(function (v) { return v * scaleToPct; });
+    var sigma = rawY;
+
+    // Fit initial linear slope E_app,Mess through origin on positive data up to 5% strain (or first half)
+    var num = 0.0;
+    var den = 0.0;
+    var used = 0;
+    for (var k = 0; k < strainPct.length; k++) {
+      if (strainPct[k] > 0 && strainPct[k] <= 5.0 && sigma[k] > 0) {
+        var eps = strainPct[k] / 100.0;
+        num += eps * sigma[k];
+        den += eps * eps;
+        used++;
+      }
+    }
+    if (used < 2) {
+      num = 0; den = 0;
+      for (var m = 0; m < strainPct.length; m++) {
+        if (strainPct[m] > 0 && sigma[m] > 0) {
+          var eps2 = strainPct[m] / 100.0;
+          num += eps2 * sigma[m];
+          den += eps2 * eps2;
+        }
+      }
+    }
+    var fittedEapp = den > 1e-12 ? (num / den) : null;
+
+    return {
+      ok: true,
+      name: filename || 'Messdaten',
+      strainPct: strainPct,
+      sigma: sigma,
+      fittedEapp: fittedEapp,
+      autoConvertedPct: scaleToPct === 100.0
+    };
+  }
+
+  function updateMeasuredUI() {
+    var clearBtn = document.getElementById('btn-clear-csv');
+    var fitPill = document.getElementById('meas-fit-pill');
+    if (state.measuredData) {
+      clearBtn.classList.remove('btn-hidden');
+      if (state.measuredData.fittedEapp) {
+        fitPill.textContent = 'Mess-E_app ≈ ' + fmtModulus(state.measuredData.fittedEapp) + ' → Rückrechnung';
+        fitPill.classList.remove('btn-hidden');
+      } else {
+        fitPill.classList.add('btn-hidden');
+      }
+    } else {
+      clearBtn.classList.add('btn-hidden');
+      fitPill.classList.add('btn-hidden');
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     9. Plot Renderers (Plotly)
      ------------------------------------------------------------------------ */
 
   var plotlyConfig = {
@@ -330,6 +591,8 @@
     var app = model.apparent;
     var ec = model.elastic;
     var geom = model.geometry;
+    var sp = model.stressProfile;
+    var sub = model.substrate;
 
     var isForce = state.yMode === 'force';
     var yButt = isForce ? ss.forceButtKN : ss.sigmaButt;
@@ -337,12 +600,14 @@
     var yOed = isForce
       ? ss.sigmaOedometric.map(function (s) { return (s * geom.A) / 1000.0; })
       : ss.sigmaOedometric;
+    var yButtNH = isForce ? ss.forceButtNHKN : ss.sigmaButtNH;
+    var yUniNH = isForce ? ss.forceUniaxialNHKN : ss.sigmaUniaxialNH;
     var yUnit = isForce ? 'kN' : 'MPa';
     var yTitle = isForce ? 'Zugkraft F [kN]' : 'Nominale Zugspannung σ = F/A [MPa]';
 
     var traces = [];
 
-    // 1. Unconstrained reference curve (ALWAYS shown!)
+    // 1. Unconstrained reference curve (ALWAYS shown)
     traces.push({
       x: ss.strainPct,
       y: yUni,
@@ -353,7 +618,7 @@
       hovertemplate: 'ε = %{x:.2f} %<br>Unbehindert: %{y:.3f} ' + yUnit + '<extra></extra>'
     });
 
-    // 2. Constrained Butt-Joint Curve (filled down to uniaxial curve to highlight stiffening gain!)
+    // 2. Constrained Butt-Joint Curve (filled down to uniaxial curve)
     traces.push({
       x: ss.strainPct,
       y: yButt,
@@ -361,25 +626,47 @@
       mode: 'lines',
       fill: 'tonexty',
       fillcolor: pt.blueFill,
-      name: 'Kopfzug behindert (E_app = ' + fmtDE(app.E_app, app.E_app >= 100 ? 0 : 2) + ' MPa · ' + fmtDE(app.stiffeningFactor, 2) + '×)',
+      name: 'Kopfzug linear (E_app = ' + fmtDE(app.E_app, app.E_app >= 100 ? 0 : 2) + ' MPa · ' + fmtDE(app.stiffeningFactor, 2) + '×)',
       line: { color: pt.blue, width: 3.2 },
-      hovertemplate: 'ε = %{x:.2f} %<br>Kopfzug: %{y:.3f} ' + yUnit + '<extra></extra>'
+      hovertemplate: 'ε = %{x:.2f} %<br>Kopfzug (lin.): %{y:.3f} ' + yUnit + '<extra></extra>'
     });
 
-    // 3. Optional Oedometric upper bound (S -> inf)
+    // 3. Optional Compressible Neo-Hookean finite-strain comparison
+    if (state.showNeoHooke) {
+      traces.push({
+        x: ss.strainPct,
+        y: yButtNH,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Kopfzug hyperelastisch (Neo-Hooke)',
+        line: { color: pt.purple, width: 2.4, dash: 'longdash' },
+        hovertemplate: 'ε = %{x:.2f} %<br>Neo-Hooke (Kopfzug): %{y:.3f} ' + yUnit + '<extra></extra>'
+      });
+      traces.push({
+        x: ss.strainPct,
+        y: yUniNH,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Unbehindert (Neo-Hooke)',
+        line: { color: pt.teal, width: 1.5, dash: 'dot' },
+        hovertemplate: 'ε = %{x:.2f} %<br>Neo-Hooke (unbeh.): %{y:.3f} ' + yUnit + '<extra></extra>'
+      });
+    }
+
+    // 4. Optional Oedometric upper bound (S -> inf)
     if (state.showOedometric) {
       traces.push({
         x: ss.strainPct,
         y: yOed,
         type: 'scatter',
         mode: 'lines',
-        name: 'Oedometergrenze S → ∞ (M = ' + fmtDE(ec.M, ec.M >= 100 ? 0 : 1) + ' MPa)',
+        name: 'Oedometergrenze S → ∞ (M = ' + fmtDE(app.M_eff, app.M_eff >= 100 ? 0 : 1) + ' MPa)',
         line: { color: pt.amber, width: 1.8, dash: 'dot' },
         hovertemplate: 'ε = %{x:.2f} %<br>Grenze (M): %{y:.3f} ' + yUnit + '<extra></extra>'
       });
     }
 
-    // 4. Pinned comparison curves
+    // 5. Pinned comparison curves
     for (var i = 0; i < state.pinnedFig1.length; i++) {
       var pin = state.pinnedFig1[i];
       var pinY = isForce
@@ -396,16 +683,74 @@
       });
     }
 
-    // Visual callout annotation showing stiffening gain at 70% of max strain
-    var idxAnn = Math.floor(ss.strainPct.length * 0.72);
+    // 6. Optional imported CSV lab measurement scatter
+    if (state.measuredData) {
+      var mY = isForce
+        ? state.measuredData.sigma.map(function (s) { return (s * geom.A) / 1000.0; })
+        : state.measuredData.sigma;
+      traces.push({
+        x: state.measuredData.strainPct,
+        y: mY,
+        type: 'scatter',
+        mode: 'markers',
+        name: 'Messdaten (' + state.measuredData.name + ')',
+        marker: { color: pt.orange, size: 6.5, symbol: 'circle-open', line: { width: 1.8, color: pt.orange } },
+        hovertemplate: 'ε = %{x:.2f} %<br>Messwert: %{y:.3f} ' + yUnit + '<extra></extra>'
+      });
+    }
+
+    var shapes = [];
     var annotations = [];
+
+    // 7. Cavitation onset marker on Abb. 1 (Gent & Lindley 5/2 * G)
+    if (state.showCavitation && sp.epsCavPct !== null && sp.epsCavPct > 0.1 && sp.epsCavPct <= ss.maxStrainPct) {
+      var yCav = isForce ? sp.forceCavKN : sp.sigmaCavNominal;
+      var yMaxCur = yButt[yButt.length - 1];
+      shapes.push({
+        type: 'line',
+        x0: sp.epsCavPct,
+        x1: sp.epsCavPct,
+        y0: 0,
+        y1: yMaxCur,
+        line: { color: pt.red, width: 1.5, dash: 'dot' }
+      });
+      traces.push({
+        x: [sp.epsCavPct],
+        y: [yCav],
+        type: 'scatter',
+        mode: 'markers',
+        name: 'Kavitationsgrenze (ε_kav ≈ ' + fmtDE(sp.epsCavPct, 1) + ' %)',
+        marker: { color: pt.red, size: 9, symbol: 'diamond', line: { color: '#ffffff', width: 1.5 } },
+        hovertemplate: 'Gent-Lindley Kavitation<br>ε_kav ≈ %{x:.2f} %<br>σ_nom ≈ %{y:.3f} ' + yUnit + '<extra></extra>'
+      });
+      annotations.push({
+        x: sp.epsCavPct,
+        y: yMaxCur * 0.96,
+        xanchor: sp.epsCavPct > ss.maxStrainPct * 0.65 ? 'right' : 'left',
+        xshift: sp.epsCavPct > ss.maxStrainPct * 0.65 ? -6 : 6,
+        text: '<b>Kavitation ab ~' + fmtDE(sp.epsCavPct, 1) + ' %</b><br>(σ<sub>h</sub> = 5/2·G)',
+        showarrow: false,
+        font: { size: 10.5, color: pt.red },
+        bgcolor: pt.paper,
+        bordercolor: pt.red,
+        borderwidth: 1,
+        borderpad: 3,
+        opacity: 0.92
+      });
+    }
+
+    // Visual callout annotation showing stiffening gain (placed clear of cavitation line)
+    var annFrac = (state.showCavitation && sp.epsCavPct !== null && Math.abs(sp.epsCavPct / ss.maxStrainPct - 0.72) < 0.16)
+      ? 0.42
+      : 0.72;
+    var idxAnn = Math.floor(ss.strainPct.length * annFrac);
     if (app.stiffeningFactor > 1.15) {
       annotations.push({
         x: ss.strainPct[idxAnn],
         y: 0.5 * (yButt[idxAnn] + yUni[idxAnn]),
         text: '<b>+' + fmtDE((app.stiffeningFactor - 1) * 100, 0) + ' % steifer</b><br>(E<sub>app</sub>/E = ' + fmtDE(app.stiffeningFactor, 2) + '×)',
         showarrow: false,
-        font: { size: 11.5, color: pt.blue },
+        font: { size: 11.2, color: pt.blue },
         bgcolor: pt.paper,
         bordercolor: pt.blue,
         borderwidth: 1,
@@ -439,18 +784,17 @@
         x: 0,
         font: { size: 11 }
       },
+      shapes: shapes,
       annotations: annotations,
       hovermode: 'x unified'
     };
 
     Plotly.react('plot-stress-strain', traces, layout, plotlyConfig);
 
-    // Update subtitle
-    var geomDesc = geom.shape === 'circle'
-      ? ('Kreisrund d = ' + fmtDE(geom.d, 1) + ' mm (A = ' + fmtDE(geom.A, 0) + ' mm²)')
-      : ('Rechteckig ' + fmtDE(geom.b, 1) + ' × ' + fmtDE(geom.l, 1) + ' mm (A = ' + fmtDE(geom.A, 0) + ' mm²)');
+    var subTxt = (!isFinite(sub.E) || sub.E > 1e12) ? '' : (' · ' + sub.shortName);
     document.getElementById('sub-fig1').textContent =
-      geomDesc + ' · h = ' + fmtDE(geom.h, 2) + ' mm · E = ' + fmtDE(ec.E, ec.E >= 100 ? 0 : 1) + ' MPa · ν = ' + fmtDE(ec.nu, 3);
+      'Kreisrund d = ' + fmtDE(geom.d, 1) + ' mm (A = ' + fmtDE(geom.A, 1) + ' mm²) · h = ' + fmtDE(geom.h, 2) +
+      ' mm · E = ' + fmtDE(ec.E, ec.E >= 100 ? 0 : 1) + ' MPa · ν = ' + fmtDE(ec.nu, 3) + subTxt;
   }
 
   function renderFig2(model) {
@@ -458,6 +802,8 @@
     var geom = model.geometry;
     var ec = model.elastic;
     var app = model.apparent;
+    var sub = model.substrate;
+    var isRigid = !isFinite(sub.E) || sub.E > 1e12;
 
     var traces = [];
     var layout;
@@ -467,7 +813,8 @@
 
       document.getElementById('title-fig2').textContent = 'Abbildung 2: Scheinbare Steifigkeit über Klebschichtdicke h';
       document.getElementById('sub-fig2').textContent =
-        'Steifigkeitsfaktor E_app / E bei fester Klebfläche A = ' + fmtDE(geom.A, 0) + ' mm² und ν = ' + fmtDE(ec.nu, 3);
+        'Steifigkeitsfaktor E_app / E bei d = ' + fmtDE(geom.d, 1) + ' mm (A = ' + fmtDE(geom.A, 1) + ' mm²), ν = ' + fmtDE(ec.nu, 3) +
+        (isRigid ? '' : (' · ' + sub.shortName));
 
       // Oedometric horizontal ceiling M/E
       traces.push({
@@ -475,7 +822,7 @@
         y: [sw.M_over_E, sw.M_over_E],
         type: 'scatter',
         mode: 'lines',
-        name: 'Oedometergrenze M/E = ' + fmtDE(sw.M_over_E, 2) + '× (h → 0)',
+        name: 'Oedometergrenze M' + (isRigid ? '' : '_eff') + '/E = ' + fmtDE(sw.M_over_E, 2) + '× (h → 0)',
         line: { color: pt.amber, width: 1.8, dash: 'dot' },
         hoverinfo: 'skip'
       });
@@ -491,16 +838,28 @@
         hoverinfo: 'skip'
       });
 
+      // If non-rigid substrate selected, show rigid reference curve for direct comparison!
+      if (!isRigid && app.substrateReductionPct >= 0.3) {
+        traces.push({
+          x: sw.h,
+          y: sw.ratioRigid,
+          type: 'scatter',
+          mode: 'lines',
+          name: 'Referenz: Ideal starres Fügeteil',
+          line: { color: pt.slate, width: 1.8, dash: 'dash' },
+          hovertemplate: 'h = %{x:.2f} mm<br>Starr: %{y:.2f}×<extra></extra>'
+        });
+      }
+
       // Optional classical Gent-Lindley comparison curves
       if (state.showGL) {
-        // Clip incompressible curve to 1.6 * M/E so chart stays readable
-        var capY = Math.max(sw.M_over_E * 1.45, app.stiffeningFactor * 1.5);
+        var capY = Math.max(sw.M_rigid_over_E * 1.45, app.stiffeningFactorRigid * 1.5);
         traces.push({
           x: sw.h,
           y: sw.glIncompRatio.map(function (v) { return v > capY ? null : v; }),
           type: 'scatter',
           mode: 'lines',
-          name: 'Gent-Lindley inkompressibel (1 + k·S²)',
+          name: 'Gent-Lindley inkompressibel (1 + 2·S²)',
           line: { color: pt.slate, width: 1.6, dash: 'dashdot' },
           hovertemplate: 'h = %{x:.2f} mm<br>Gent-Lindley (inkomp.): %{y:.2f}×<extra></extra>'
         });
@@ -521,7 +880,7 @@
         y: sw.ratio,
         type: 'scatter',
         mode: 'lines',
-        name: 'Analytisches Modell (Tsai & Lee, kompressibel)',
+        name: 'Analytisches Modell (kompressibel' + (isRigid ? '' : ', ' + sub.shortName) + ')',
         line: { color: pt.blue, width: 3.2 },
         hovertemplate: 'h = %{x:.2f} mm<br>E_app / E = %{y:.2f}×<extra></extra>'
       });
@@ -565,7 +924,8 @@
       var fam = model.poissonFamily;
       document.getElementById('title-fig2').textContent = 'Abbildung 2: Steifigkeitsfaktor über Formfaktor S (Poissonzahl-Schar)';
       document.getElementById('sub-fig2').textContent =
-        'Starke Sensitivität nahe der Inkompressibilität (ν → 0,5) für ' + (geom.shape === 'circle' ? 'kreisrunde' : 'rechteckige') + ' Klebflächen';
+        'Starke Sensitivität nahe der Inkompressibilität (ν → 0,5) für kreisrunde Stumpfklebungen (DIN EN 15870)' +
+        (isRigid ? '' : (' · ' + sub.shortName));
 
       var palette = ['#64748b', '#0284c7', '#0f766e', '#d97706', '#ea580c', '#dc2626', '#7c3aed'];
       fam.curves.forEach(function (c, idx) {
@@ -577,14 +937,12 @@
           name: 'ν = ' + fmtDE(c.nu, 3) + (c.isActive ? ' (aktiv)' : '') + ' [M/E=' + fmtDE(c.M_over_E, 1) + '×]',
           line: {
             color: c.isActive ? pt.blue : palette[idx % palette.length],
-            width: c.isActive ? 3.5 : 1.8,
-            dash: c.isActive ? 'solid' : 'solid'
+            width: c.isActive ? 3.5 : 1.8
           },
           hovertemplate: 'S = %{x:.2f}<br>ν = ' + fmtDE(c.nu, 3) + ': E_app/E = %{y:.2f}×<extra></extra>'
         });
       });
 
-      // Active operating point
       traces.push({
         x: [geom.S],
         y: [app.stiffeningFactor],
@@ -604,7 +962,7 @@
         font: { family: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', color: pt.text, size: 12 },
         margin: { l: 64, r: 22, t: 16, b: 52 },
         xaxis: {
-          title: { text: 'Formfaktor S = A_belastet / A_frei [-] (logarithmisch)', standoff: 8 },
+          title: { text: 'Formfaktor S = d / (4·h) [-] (logarithmisch)', standoff: 8 },
           type: 'log',
           gridcolor: pt.grid,
           zerolinecolor: pt.zero
@@ -658,7 +1016,7 @@
         mode: 'lines',
         name: 'Axiale Normalspannung σ_z(r)',
         line: { color: pt.blue, width: 3.0 },
-        hovertemplate: 'Pos = %{x:.2f} mm<br>σ_z = %{y:.3f} MPa<extra></extra>'
+        hovertemplate: 'r = %{x:.2f} mm<br>σ_z = %{y:.3f} MPa<extra></extra>'
       });
     }
 
@@ -670,7 +1028,7 @@
         mode: 'lines',
         name: 'Hydrostatischer Zug σ_h(r)',
         line: { color: pt.red, width: 2.5 },
-        hovertemplate: 'Pos = %{x:.2f} mm<br>σ_h = %{y:.3f} MPa<extra></extra>'
+        hovertemplate: 'r = %{x:.2f} mm<br>σ_h = %{y:.3f} MPa<extra></extra>'
       });
     }
 
@@ -680,9 +1038,9 @@
         y: sp.sigmaVM,
         type: 'scatter',
         mode: 'lines',
-        name: 'Von-Mises σ_vM(r)',
-        line: { color: pt.purple, width: 2.0, dash: 'longdash' },
-        hovertemplate: 'Pos = %{x:.2f} mm<br>σ_vM = %{y:.3f} MPa<extra></extra>'
+        name: 'Von-Mises σ_vM,RMS(r) (inkl. Schub)',
+        line: { color: pt.purple, width: 2.2, dash: 'longdash' },
+        hovertemplate: 'r = %{x:.2f} mm<br>σ_vM = %{y:.3f} MPa<extra></extra>'
       });
     }
 
@@ -694,26 +1052,23 @@
         mode: 'lines',
         name: 'Grenzflächenschub |τ_rz(r, h/2)|',
         line: { color: pt.amber, width: 2.2 },
-        hovertemplate: 'Pos = %{x:.2f} mm<br>|τ| = %{y:.3f} MPa<extra></extra>'
+        hovertemplate: 'r = %{x:.2f} mm<br>|τ_rz| = %{y:.3f} MPa<extra></extra>'
       });
     }
 
-    var xTitle = geom.shape === 'circle'
-      ? 'Radiale Position r im Prüfkörper [mm] (0 = Mitte, ±R = freier Rand)'
-      : 'Querschnitts-Position x über Breite b [mm] (0 = Mitte, ±b/2 = freier Rand)';
-
+    var epsLbl = fmtStrainPct(sp.epsPct);
     var layout = {
       paper_bgcolor: pt.paper,
       plot_bgcolor: pt.plot,
       font: { family: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', color: pt.text, size: 12 },
       margin: { l: 64, r: 22, t: 14, b: 52 },
       xaxis: {
-        title: { text: xTitle, standoff: 8 },
+        title: { text: 'Radiale Position r im Prüfkörper [mm] (0 = Mitte, ±R = freier Rand)', standoff: 8 },
         gridcolor: pt.grid,
         zerolinecolor: pt.zero
       },
       yaxis: {
-        title: { text: 'Spannung [MPa] bei ε = ' + fmtDE(sp.epsPct, 0) + ' %', standoff: 8 },
+        title: { text: 'Spannung [MPa] bei ε = ' + epsLbl + ' %', standoff: 8 },
         gridcolor: pt.grid,
         zerolinecolor: pt.zero,
         rangemode: 'tozero'
@@ -724,23 +1079,22 @@
 
     Plotly.react('plot-stress-profile', traces, layout, plotlyConfig);
     document.getElementById('sub-fig3').textContent =
-      'Dicken-gemittelte Spannungen im Querschnitt bei ε = ' + fmtDE(sp.epsPct, 0) + ' % (S = ' + fmtDE(geom.S, 2) + ', ν = ' + fmtDE(model.elastic.nu, 3) + ')';
+      'Spannungsverteilung im Querschnitt bei ε = ' + epsLbl + ' % (unter „Erweitert“ anpassbar · S = ' +
+      fmtDE(geom.S, 2) + ', ν = ' + fmtDE(model.elastic.nu, 3) + ')';
   }
 
   /* ------------------------------------------------------------------------
-     8. Master Recompute & Render Pipeline
+     10. Master Recompute & Render Pipeline
      ------------------------------------------------------------------------ */
 
   function recomputeAndRender() {
     latestModel = M.evaluateModel({
-      shape: state.shape,
       d: state.d,
-      b: state.b,
-      l: state.l,
       h: state.h,
       E: state.E,
       nu: state.nu,
-      maxStrainPct: state.maxStrainPct
+      maxStrainPct: state.maxStrainPct,
+      substrate: state.substrate
     });
 
     updateValidationBanner(latestModel);
@@ -751,7 +1105,6 @@
       showDeform: state.showDeform
     });
 
-    // Render active tab (and defer hidden tabs until switched for crisp Plotly sizing)
     if (state.activeTab === 'fig1') {
       renderFig1(latestModel);
     } else if (state.activeTab === 'fig2') {
@@ -789,14 +1142,14 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. CSV & PNG Exports
+     11. CSV (German Excel Compatible: ';' + decimal comma ',') & PNG Exports
      ------------------------------------------------------------------------ */
 
   function downloadCSV(filename, headers, rows) {
     var lines = [headers.join(';')];
     for (var i = 0; i < rows.length; i++) {
       lines.push(rows[i].map(function (v) {
-        return typeof v === 'number' ? v.toFixed(6) : String(v);
+        return typeof v === 'number' ? v.toFixed(6).replace('.', ',') : String(v);
       }).join(';'));
     }
     var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -808,7 +1161,7 @@
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast('CSV exportiert: ' + filename);
+    showToast('CSV exportiert (DE-Excel): ' + filename);
   }
 
   function exportPlotPNG(plotId, filename) {
@@ -824,38 +1177,42 @@
   }
 
   /* ------------------------------------------------------------------------
-     10. Presets & Event Wiring
+     12. Presets & Event Wiring
      ------------------------------------------------------------------------ */
 
   function applyPreset(key) {
     var p = M.PRESETS[key];
     if (!p) return;
-    state.shape = p.shape;
     state.d = p.d;
-    state.b = p.b;
-    state.l = p.l;
     state.h = p.h;
     state.E = p.E;
     state.nu = p.nu;
     state.maxStrainPct = p.maxStrainPct;
-    syncControlsFromState();
+    state.substrate = p.substrate || 'rigid';
+    syncControlsFromState(true);
     recomputeAndRender();
   }
 
   function init() {
     applyThemeUI();
+    var hadUrl = loadStateFromURL();
 
     // Header actions
     document.getElementById('preset-select').addEventListener('change', function (e) {
       applyPreset(e.target.value);
       showToast('Preset geladen: ' + M.PRESETS[e.target.value].name);
     });
+    document.getElementById('btn-share-link').addEventListener('click', copyShareLink);
     document.getElementById('btn-theme-toggle').addEventListener('click', toggleTheme);
     document.getElementById('btn-reset').addEventListener('click', function () {
       state.pinnedFig1 = [];
+      state.measuredData = null;
       document.getElementById('btn-clear-pins-fig1').classList.add('btn-hidden');
+      updateMeasuredUI();
       document.getElementById('preset-select').value = 'ms-hybrid';
       state.yMode = 'stress';
+      state.showCavitation = true;
+      state.showNeoHooke = false;
       state.showOedometric = false;
       state.showGL = false;
       state.showDeform = true;
@@ -863,63 +1220,26 @@
       showToast('Auf Standardwerte zurückgesetzt');
     });
 
-    // Geometry switcher
-    document.getElementById('btn-shape-circle').addEventListener('click', function () {
-      state.shape = 'circle';
-      syncControlsFromState();
-      recomputeAndRender();
-    });
-    document.getElementById('btn-shape-rect').addEventListener('click', function () {
-      state.shape = 'rect';
-      syncControlsFromState();
-      recomputeAndRender();
-    });
-
     // Circular Area <-> Diameter bidirectional sync
     function setDiameter(dVal) {
-      state.d = Math.max(1, Math.min(200, dVal));
+      state.d = Math.max(2, Math.min(120, dVal));
       syncControlsFromState();
       recomputeAndRender();
     }
     document.getElementById('inp-d').addEventListener('input', function (e) {
       var v = parseFloat(e.target.value);
-      if (isFinite(v) && v > 0) setDiameter(v);
+      if (isFinite(v) && v >= 2) setDiameter(v);
     });
     document.getElementById('rng-d').addEventListener('input', function (e) {
       setDiameter(parseFloat(e.target.value));
     });
     document.getElementById('inp-area-circle').addEventListener('input', function (e) {
       var A = parseFloat(e.target.value);
-      if (isFinite(A) && A > 0) setDiameter(2.0 * Math.sqrt(A / Math.PI));
+      if (isFinite(A) && A >= 3.14) setDiameter(2.0 * Math.sqrt(A / Math.PI));
     });
     document.getElementById('rng-area-circle').addEventListener('input', function (e) {
       var A = parseFloat(e.target.value);
       if (isFinite(A) && A > 0) setDiameter(2.0 * Math.sqrt(A / Math.PI));
-    });
-
-    // Rectangular width b & length l
-    function setRect(bVal, lVal) {
-      state.b = Math.max(1, Math.min(250, bVal));
-      state.l = Math.max(1, Math.min(350, lVal));
-      syncControlsFromState();
-      recomputeAndRender();
-    }
-    document.getElementById('inp-b').addEventListener('input', function (e) {
-      var v = parseFloat(e.target.value);
-      if (isFinite(v) && v > 0) setRect(v, state.l);
-    });
-    document.getElementById('rng-b').addEventListener('input', function (e) {
-      setRect(parseFloat(e.target.value), state.l);
-    });
-    document.getElementById('inp-l').addEventListener('input', function (e) {
-      var v = parseFloat(e.target.value);
-      if (isFinite(v) && v > 0) setRect(state.b, v);
-    });
-    document.getElementById('rng-l').addEventListener('input', function (e) {
-      setRect(state.b, parseFloat(e.target.value));
-    });
-    document.getElementById('btn-make-square').addEventListener('click', function () {
-      setRect(state.b, state.b);
     });
 
     // Bondline thickness h
@@ -977,6 +1297,35 @@
       });
     });
 
+    // Back-Calculation Panel
+    var bcDetails = document.getElementById('backcalc-details');
+    bcDetails.addEventListener('toggle', function () {
+      document.getElementById('bc-toggle-label').textContent = bcDetails.open ? 'Einklappen' : 'Aufklappen';
+    });
+    function setBcMode(mode) {
+      state.bcMode = mode;
+      document.getElementById('btn-bc-single').classList.toggle('active', mode === 'single');
+      document.getElementById('btn-bc-dual').classList.toggle('active', mode === 'dual');
+      document.getElementById('bc-single-fields').hidden = (mode !== 'single');
+      document.getElementById('bc-dual-fields').hidden = (mode !== 'dual');
+      updateBackCalc();
+    }
+    document.getElementById('btn-bc-single').addEventListener('click', function () { setBcMode('single'); });
+    document.getElementById('btn-bc-dual').addEventListener('click', function () { setBcMode('dual'); });
+    ['inp-bc-eapp', 'inp-bc-h1', 'inp-bc-e1', 'inp-bc-h2', 'inp-bc-e2'].forEach(function (id) {
+      document.getElementById(id).addEventListener('input', updateBackCalc);
+    });
+    document.getElementById('btn-bc-apply').addEventListener('click', function () {
+      if (!state.bcLastResult || !state.bcLastResult.ok) return;
+      state.E = Math.max(0.1, Math.min(5000, state.bcLastResult.E));
+      if (state.bcMode === 'dual') {
+        state.nu = Math.max(0.0, Math.min(0.499, state.bcLastResult.nu));
+      }
+      syncControlsFromState(true);
+      recomputeAndRender();
+      showToast('Rückrechnung übernommen: E = ' + fmtModulus(state.E) + ', ν = ' + fmtDE(state.nu, 3));
+    });
+
     // Advanced controls
     var advDetails = document.getElementById('advanced-details');
     advDetails.addEventListener('toggle', function () {
@@ -984,9 +1333,9 @@
     });
     document.getElementById('inp-max-strain').addEventListener('input', function (e) {
       var v = parseFloat(e.target.value);
-      if (isFinite(v) && v >= 0.5 && v <= 30) {
+      if (isFinite(v) && v >= 0.5 && v <= 25) {
         state.maxStrainPct = v;
-        document.getElementById('rng-max-strain').value = Math.max(1, Math.min(20, v));
+        document.getElementById('rng-max-strain').value = Math.max(1, Math.min(25, v));
         recomputeAndRender();
       }
     });
@@ -995,8 +1344,20 @@
       document.getElementById('inp-max-strain').value = state.maxStrainPct;
       recomputeAndRender();
     });
+    document.getElementById('sel-substrate').addEventListener('change', function (e) {
+      state.substrate = e.target.value;
+      recomputeAndRender();
+    });
     document.getElementById('sel-y-mode').addEventListener('change', function (e) {
       state.yMode = e.target.value;
+      recomputeAndRender();
+    });
+    document.getElementById('chk-show-cavitation').addEventListener('change', function (e) {
+      state.showCavitation = e.target.checked;
+      recomputeAndRender();
+    });
+    document.getElementById('chk-show-neohooke').addEventListener('change', function (e) {
+      state.showNeoHooke = e.target.checked;
       recomputeAndRender();
     });
     document.getElementById('chk-show-oedometric').addEventListener('change', function (e) {
@@ -1012,22 +1373,37 @@
       recomputeAndRender();
     });
 
-    // Tabs
-    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+    // Tabs + Arrow-key keyboard accessibility
+    var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
+    tabButtons.forEach(function (btn, idx) {
       btn.addEventListener('click', function () {
         switchTab(btn.dataset.tab);
       });
+      btn.addEventListener('keydown', function (e) {
+        var nextIdx = null;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabButtons.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabButtons.length - 1;
+        if (nextIdx !== null) {
+          e.preventDefault();
+          tabButtons[nextIdx].focus();
+          switchTab(tabButtons[nextIdx].dataset.tab);
+        }
+      });
     });
 
-    // Tab 1 Curve Pinning
+    // Tab 1 Curve Pinning (includes d, h, E, nu, and substrate if non-rigid!)
     document.getElementById('btn-pin-fig1').addEventListener('click', function () {
       if (!latestModel) return;
       if (state.pinnedFig1.length >= 5) {
         state.pinnedFig1.shift();
       }
       var g = latestModel.geometry;
-      var label = 'Gemerkt: h=' + fmtDE(g.h, 2) + ' mm, S=' + fmtDE(g.S, 2) + ', ν=' + fmtDE(state.nu, 3) +
-        ' (' + fmtDE(latestModel.apparent.stiffeningFactor, 2) + '×)';
+      var ec = latestModel.elastic;
+      var subTag = state.substrate !== 'rigid' ? (', ' + latestModel.substrate.shortName.split(' ')[0]) : '';
+      var label = 'Gemerkt: d=' + fmtDE(g.d, 0) + ', h=' + fmtDE(g.h, 2) + ', E=' + fmtDE(ec.E, ec.E >= 100 ? 0 : 1) +
+        ', ν=' + fmtDE(ec.nu, 3) + subTag + ' (' + fmtDE(latestModel.apparent.stiffeningFactor, 2) + '×)';
       state.pinnedFig1.push({
         label: label,
         E_app: latestModel.apparent.E_app,
@@ -1035,12 +1411,53 @@
       });
       document.getElementById('btn-clear-pins-fig1').classList.remove('btn-hidden');
       renderFig1(latestModel);
-      showToast('Kurve gemerkt – ändere nun Dicke, Fläche oder ν zum Vergleich');
+      showToast('Kurve gemerkt – Parameter zum Vergleich ändern');
     });
     document.getElementById('btn-clear-pins-fig1').addEventListener('click', function () {
       state.pinnedFig1 = [];
       document.getElementById('btn-clear-pins-fig1').classList.add('btn-hidden');
       renderFig1(latestModel);
+    });
+
+    // Tab 1 CSV Measurement Data Overlay
+    var csvFileInput = document.getElementById('inp-csv-file');
+    document.getElementById('btn-import-csv').addEventListener('click', function () {
+      csvFileInput.value = '';
+      csvFileInput.click();
+    });
+    csvFileInput.addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        var parsed = parseMeasuredCSV(String(ev.target.result || ''), file.name);
+        if (!parsed.ok) {
+          showToast('CSV-Import fehlgeschlagen: ' + parsed.error);
+          return;
+        }
+        state.measuredData = parsed;
+        updateMeasuredUI();
+        renderFig1(latestModel);
+        showToast('Messdaten geladen (' + parsed.strainPct.length + ' Punkte' +
+          (parsed.fittedEapp ? ', E_app ≈ ' + fmtModulus(parsed.fittedEapp) : '') + ')');
+      };
+      reader.readAsText(file, 'UTF-8');
+    });
+    document.getElementById('btn-clear-csv').addEventListener('click', function () {
+      state.measuredData = null;
+      updateMeasuredUI();
+      renderFig1(latestModel);
+      showToast('Messdaten entfernt');
+    });
+    document.getElementById('meas-fit-pill').addEventListener('click', function () {
+      if (!state.measuredData || !state.measuredData.fittedEapp) return;
+      bcDetails.open = true;
+      document.getElementById('bc-toggle-label').textContent = 'Einklappen';
+      setBcMode('single');
+      document.getElementById('inp-bc-eapp').value = state.measuredData.fittedEapp.toFixed(2);
+      updateBackCalc();
+      bcDetails.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      showToast('Mess-E_app in Rückrechnung übernommen');
     });
 
     // Tab 2 Sub-view toggle
@@ -1051,6 +1468,7 @@
           b.classList.toggle('active', b === btn);
         });
         renderFig2(latestModel);
+        Plotly.Plots.resize('plot-sweep');
       });
     });
 
@@ -1068,12 +1486,24 @@
     document.getElementById('btn-csv-fig1').addEventListener('click', function () {
       if (!latestModel) return;
       var ss = latestModel.stressStrain;
-      var rows = ss.strainPct.map(function (eps, i) {
-        return [eps, ss.displacementMm[i], ss.sigmaButt[i], ss.sigmaUniaxial[i], ss.sigmaOedometric[i], ss.forceButtKN[i], ss.forceUniaxialKN[i]];
+      var headers = [
+        'Dehnung_%', 'Weg_mm', 'Sigma_Kopfzug_Lin_MPa', 'Sigma_Uniaxial_Lin_MPa',
+        'Sigma_Kopfzug_NeoHooke_MPa', 'Sigma_Oedometer_MPa', 'Kraft_Kopfzug_kN', 'Kraft_Uniaxial_kN'
+      ];
+      state.pinnedFig1.forEach(function (pin, idx) {
+        headers.push('Gemerkt_' + (idx + 1) + '_Sigma_MPa');
       });
-      downloadCSV('kopfzug_spannung_dehnung.csv',
-        ['Dehnung_%', 'Weg_mm', 'Sigma_Kopfzug_MPa', 'Sigma_Uniaxial_MPa', 'Sigma_Oedometer_MPa', 'Kraft_Kopfzug_kN', 'Kraft_Uniaxial_kN'],
-        rows);
+      var rows = ss.strainPct.map(function (eps, i) {
+        var row = [
+          eps, ss.displacementMm[i], ss.sigmaButt[i], ss.sigmaUniaxial[i],
+          ss.sigmaButtNH[i], ss.sigmaOedometric[i], ss.forceButtKN[i], ss.forceUniaxialKN[i]
+        ];
+        state.pinnedFig1.forEach(function (pin) {
+          row.push(pin.E_app * ss.strain[i]);
+        });
+        return row;
+      });
+      downloadCSV('kopfzug_spannung_dehnung.csv', headers, rows);
     });
     document.getElementById('btn-png-fig1').addEventListener('click', function () {
       exportPlotPNG('plot-stress-strain', 'kopfzug_spannung_dehnung');
@@ -1084,14 +1514,14 @@
       if (state.fig2View === 'thickness') {
         var sw = latestModel.thicknessSweep;
         var rows = sw.h.map(function (h, i) {
-          return [h, sw.S[i], sw.E_app[i], sw.ratio[i], sw.glIncompRatio[i], sw.glSeriesKRatio[i]];
+          return [h, sw.S[i], sw.E_app[i], sw.ratio[i], sw.ratioRigid[i], sw.glIncompRatio[i], sw.glSeriesKRatio[i]];
         });
         downloadCSV('kopfzug_steifigkeit_ueber_dicke.csv',
-          ['Dicke_h_mm', 'Formfaktor_S', 'E_app_MPa', 'Faktor_Eapp_zu_E', 'GentLindley_Inkomp_Faktor', 'GentLindley_K_Faktor'],
+          ['Dicke_h_mm', 'Formfaktor_S', 'E_app_MPa', 'Faktor_Eapp_zu_E', 'Faktor_Starr_Referenz', 'GentLindley_Inkomp_Faktor', 'GentLindley_K_Faktor'],
           rows);
       } else {
         var fam = latestModel.poissonFamily;
-        var headers = ['Formfaktor_S'].concat(fam.curves.map(function (c) { return 'nu_' + c.nu.toFixed(3); }));
+        var headers = ['Formfaktor_S'].concat(fam.curves.map(function (c) { return 'nu_' + c.nu.toFixed(3).replace('.', ','); }));
         var rowsF = fam.S.map(function (s, i) {
           return [s].concat(fam.curves.map(function (c) { return c.ratios[i]; }));
         });
@@ -1106,10 +1536,10 @@
       if (!latestModel) return;
       var sp = latestModel.stressProfile;
       var rows = sp.xMm.map(function (x, i) {
-        return [x, sp.xNorm[i], sp.sigmaZ[i], sp.sigmaH[i], sp.sigmaR[i], sp.sigmaVM[i], sp.tauInterface[i], sp.triaxiality[i]];
+        return [x, sp.xNorm[i], sp.sigmaZ[i], sp.sigmaH[i], sp.sigmaR[i], sp.sigmaTheta[i], sp.sigmaVM[i], sp.tauInterface[i], sp.triaxiality[i]];
       });
       downloadCSV('kopfzug_spannungsverteilung.csv',
-        ['Position_mm', 'Position_norm', 'Sigma_z_MPa', 'Sigma_hydrostatisch_MPa', 'Sigma_radial_MPa', 'Sigma_vonMises_MPa', 'Tau_Grenzflaeche_MPa', 'Mehrachsigkeit_eta'],
+        ['Radius_r_mm', 'r_zu_R', 'Sigma_z_MPa', 'Sigma_hydrostatisch_MPa', 'Sigma_radial_MPa', 'Sigma_umfang_MPa', 'Sigma_vonMises_RMS_MPa', 'Tau_Grenzflaeche_MPa', 'Mehrachsigkeit_eta'],
         rows);
     });
     document.getElementById('btn-png-fig3').addEventListener('click', function () {
@@ -1118,6 +1548,7 @@
 
     // Reformat number inputs cleanly on blur after user finishes typing
     document.querySelectorAll('.sidebar input[type="number"]').forEach(function (inp) {
+      if (inp.id.indexOf('inp-bc-') === 0) return;
       inp.addEventListener('blur', function () {
         syncControlsFromState(true);
       });
@@ -1133,6 +1564,9 @@
     // Initial render
     syncControlsFromState(true);
     recomputeAndRender();
+    if (hadUrl) {
+      showToast('Parameter aus Link geladen');
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -1,5 +1,6 @@
 /* ==========================================================================
-   DMTA Generator – Web Documentation Styles (Firefox & Chrome, 100% offline)
+   Querkontraktions-Simulator (Kopfzugversuch) – Web Documentation Styles
+   100% offline, native HTML5 MathML, Light/Dark mode.
    ========================================================================== */
 
 :root {
@@ -320,6 +321,17 @@ html[data-theme="dark"] .btn-primary:hover {
   margin-bottom: 6px;
 }
 
+.ref-list {
+  margin: 8px 0 6px;
+  padding-left: 22px;
+  font-size: 13.8px;
+  line-height: 1.55;
+}
+
+.ref-list li {
+  margin-bottom: 8px;
+}
+
 code {
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -373,7 +385,8 @@ code {
   border-left-width: 4px;
 }
 
-.callout-tip {
+.callout-tip,
+.callout-intuition {
   background: var(--accent-soft);
   border-left-color: var(--accent);
 }
@@ -394,7 +407,8 @@ code {
   font-weight: 700;
 }
 
-.callout-tip .callout-title { color: var(--accent); }
+.callout-tip .callout-title,
+.callout-intuition .callout-title { color: var(--accent); }
 .callout-warn .callout-title { color: var(--warn-text); }
 .callout-example .callout-title { color: var(--ex-text); }
 
