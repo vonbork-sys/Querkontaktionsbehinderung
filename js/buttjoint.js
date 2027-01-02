@@ -19,6 +19,11 @@
 
   var PI = Math.PI;
 
+  function fmtNumDE(val, dec) {
+    if (!isFinite(val)) return '–';
+    return val.toFixed(dec !== undefined ? dec : 2).replace('.', ',');
+  }
+
   /* ------------------------------------------------------------------------
      1. Exponentially Scaled Modified Bessel Functions I0e(x) and I1e(x)
         i0e(x) = exp(-x) * I0(x),   i1e(x) = exp(-x) * I1(x)
@@ -359,10 +364,10 @@
         var mOedTan = computeNeoHookeanOedometricTangent(eMid, ec);
         var eAppTan;
         if (denomLin > ec.E * 1e-9) {
-          // Fraction of oedometric stiffening at current instantaneous thickness h*lambda
-          var frac = (aCur.E_app_rigid - ec.E) / denomLin;
-          var eRigidTan = eUniTan + frac * (mOedTan - eUniTan);
-          eAppTan = eRigidTan / aCur.poissonFactor;
+          // Effective confinement fraction from E_app (preserves exact rigid NH,
+          // exact small-strain tangent E_app, and exact homogeneous-bar limit E_s=E, nu_s=nu)
+          var frac = (aCur.E_app - ec.E) / denomLin;
+          eAppTan = Math.max(0.05 * eUniTan, eUniTan + frac * (mOedTan - eUniTan));
         } else {
           eAppTan = eUniTan;
         }
@@ -586,12 +591,20 @@
     }
 
     var centerIdx = Math.floor(nPts / 2);
-    var maxSigmaZ = sigmaZ[centerIdx];
-    var maxSigmaH = sigmaH[centerIdx];
-    var maxTriaxiality = triaxiality[centerIdx];
+    var centerSigmaZ = sigmaZ[centerIdx];
+    var centerSigmaH = sigmaH[centerIdx];
+    var centerTriaxiality = triaxiality[centerIdx];
+    var isRadialCompression = sigmaR[centerIdx] < -1e-9;
+
+    var maxSigmaZ = -Infinity;
+    var maxSigmaH = -Infinity;
+    var maxTriaxiality = -Infinity;
     var maxTau = 0.0;
     var maxSigmaVM = 0.0;
     for (var t = 0; t < nPts; t++) {
+      if (sigmaZ[t] > maxSigmaZ) maxSigmaZ = sigmaZ[t];
+      if (sigmaH[t] > maxSigmaH) maxSigmaH = sigmaH[t];
+      if (triaxiality[t] > maxTriaxiality) maxTriaxiality = triaxiality[t];
       if (Math.abs(tauInterface[t]) > maxTau) maxTau = Math.abs(tauInterface[t]);
       if (sigmaVM[t] > maxSigmaVM) maxSigmaVM = sigmaVM[t];
     }
@@ -627,6 +640,10 @@
       triaxiality: triaxiality,
       sigmaUniaxial: sigmaUniaxial,
       sigmaNominal: sigmaNominal,
+      centerSigmaZ: centerSigmaZ,
+      centerSigmaH: centerSigmaH,
+      centerTriaxiality: centerTriaxiality,
+      isRadialCompression: isRadialCompression,
       maxSigmaZ: maxSigmaZ,
       maxSigmaH: maxSigmaH,
       maxSigmaVM: maxSigmaVM,
@@ -654,47 +671,49 @@
     var nuC = Math.max(0.0, Math.min(0.4995, Number(nu)));
     if (!isFinite(nuC)) nuC = 0.49;
 
-    // For rigid substrates, E_app/E is independent of E (exact 1-step solution).
-    // For elastic substrates, E_app(E) is strictly increasing in E -> solve via bisection.
+    // Exact closed-form inverse for both rigid and elastic adherends:
+    // E_app(E) = (f * E) / (1 + c * E)  =>  E = E_app / (f - c * E_app)
+    // with f = E_app,rigid / E and c = (nu_s / E_s) * (lambda / E) * max(0, 2 - Q/(1 - nu)).
+    var ec1 = computeElasticConstants(1.0, nuC);
+    var app1 = computeApparentModulusForGeom(ec1, geom, sub);
+    var f = app1.stiffeningFactorRigid;
     var isRigid = !isFinite(sub.E) || sub.E > 1e12;
-    if (isRigid) {
-      var ec1 = computeElasticConstants(1.0, nuC);
-      var app1 = computeApparentModulusForGeom(ec1, geom, sub);
-      var E_true = E_app_meas / app1.stiffeningFactor;
+    var subRatio = isRigid ? 0.0 : (sub.nu / sub.E);
+    var coeffWs = nuC <= 1e-9 ? 0.0 : Math.max(0.0, 2.0 - app1.Q / (1.0 - nuC));
+    var c = subRatio * ec1.lambda * coeffWs;
+
+    if (c > 0.0) {
+      var E_app_max = f / c;
+      var denom = f - c * E_app_meas;
+      if (denom <= 1e-12 * f) {
+        return {
+          ok: false,
+          error: 'Gemessenes E_app (' + fmtNumDE(E_app_meas, 1) + ' MPa) übersteigt das Modell-Limit mit ' +
+            (sub.shortName || 'elastischem Fügeteil') + ' (max. ' + fmtNumDE(E_app_max, 0) + ' MPa bei ν = ' + fmtNumDE(nuC, 3) +
+            ') – bitte Fügeteil oder Messwert prüfen.',
+          E_app_max: E_app_max
+        };
+      }
+      var E_elast = E_app_meas / denom;
+      var aFin = computeApparentModulusForGeom(computeElasticConstants(E_elast, nuC), geom, sub);
       return {
         ok: true,
-        E: E_true,
+        E: E_elast,
         nu: nuC,
-        stiffeningFactor: app1.stiffeningFactor,
-        S: geom.S
+        stiffeningFactor: aFin.stiffeningFactor,
+        S: geom.S,
+        E_app_max: E_app_max
       };
     }
 
-    var lo = 1e-4;
-    var hi = Math.max(E_app_meas * 2.0, 10000.0);
-    // Ensure upper bound brackets solution
-    for (var ex = 0; ex < 10; ex++) {
-      var aHi = computeApparentModulusForGeom(computeElasticConstants(hi, nuC), geom, sub);
-      if (aHi.E_app >= E_app_meas) break;
-      hi *= 2.0;
-    }
-    var mid = 1.0;
-    for (var it = 0; it < 50; it++) {
-      mid = 0.5 * (lo + hi);
-      var aMid = computeApparentModulusForGeom(computeElasticConstants(mid, nuC), geom, sub);
-      if (aMid.E_app < E_app_meas) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    var aFin = computeApparentModulusForGeom(computeElasticConstants(mid, nuC), geom, sub);
+    var E_true = E_app_meas / f;
     return {
       ok: true,
-      E: mid,
+      E: E_true,
       nu: nuC,
-      stiffeningFactor: aFin.stiffeningFactor,
-      S: geom.S
+      stiffeningFactor: f,
+      S: geom.S,
+      E_app_max: Infinity
     };
   }
 
@@ -716,7 +735,7 @@
     if (ratioMeas <= 1.0001) {
       return {
         ok: false,
-        error: 'Die dünnere Fuge (h = ' + hThin.toFixed(2) + ' mm) muss steifer gemessen sein als die dickere (h = ' + hThick.toFixed(2) + ' mm).'
+        error: 'Die dünnere Fuge (h = ' + fmtNumDE(hThin, 2) + ' mm) muss steifer gemessen sein als die dickere (h = ' + fmtNumDE(hThick, 2) + ' mm).'
       };
     }
 
@@ -727,33 +746,63 @@
     function ratioForNu(nuVal) {
       // Solve E from thin measurement, evaluate ratio E_app(hThin) / E_app(hThick)
       var resE = backCalcEFromMeasured(eThin, d, hThin, nuVal, sub);
+      if (!resE.ok) return null;
       var ecT = computeElasticConstants(resE.E, nuVal);
       var a1 = computeApparentModulusForGeom(ecT, g1, sub);
       var a2 = computeApparentModulusForGeom(ecT, g2, sub);
       return a1.E_app / a2.E_app;
     }
 
-    var rMax = ratioForNu(0.4994);
-    if (ratioMeas > rMax) {
+    // For elastic adherends, find upper feasible nu bound where eThin < E_app_max(nu)
+    var nuMaxAllowed = 0.4994;
+    var hi = nuMaxAllowed;
+    if (ratioForNu(hi) === null) {
+      var fLo = 0.0;
+      var fHi = nuMaxAllowed;
+      for (var fi = 0; fi < 40; fi++) {
+        var fMid = 0.5 * (fLo + fHi);
+        if (ratioForNu(fMid) !== null) {
+          fLo = fMid;
+        } else {
+          fHi = fMid;
+        }
+      }
+      hi = fLo * 0.9999;
+      if (hi < 1e-4) {
+        return {
+          ok: false,
+          error: 'Gemessenes E_app,1 = ' + fmtNumDE(eThin, 1) + ' MPa übersteigt das Modell-Limit für ' +
+            (sub.shortName || 'das gewählte Fügeteil') + ' – bitte Fügeteil oder Messwerte prüfen.'
+        };
+      }
+    }
+
+    var rMax = ratioForNu(hi);
+    if (rMax === null || ratioMeas > rMax) {
       return {
         ok: false,
-        error: 'Verhältnis E_app(h₁)/E_app(h₂) = ' + ratioMeas.toFixed(2) + ' übersteigt den physikalisch möglichen Maximalwert (' + rMax.toFixed(2) + ' bei ν = 0,499) – evtl. Fügeteil-Nachgiebigkeit oder Messfehler prüfen.'
+        error: 'Verhältnis E_app(h₁)/E_app(h₂) = ' + fmtNumDE(ratioMeas, 2) +
+          ' übersteigt den physikalisch möglichen Maximalwert (' + fmtNumDE(rMax || 1.0, 2) +
+          ' bei ν = ' + fmtNumDE(hi, 3) + ') – evtl. Fügeteil-Nachgiebigkeit oder Messfehler prüfen.'
       };
     }
 
     var lo = 0.0;
-    var hi = 0.4994;
-    var mid = 0.45;
-    for (var it = 0; it < 50; it++) {
+    var mid = 0.5 * hi;
+    for (var it = 0; it < 55; it++) {
       mid = 0.5 * (lo + hi);
-      if (ratioForNu(mid) < ratioMeas) {
-        lo = mid;
-      } else {
+      var rMid = ratioForNu(mid);
+      if (rMid === null || rMid >= ratioMeas) {
         hi = mid;
+      } else {
+        lo = mid;
       }
     }
 
     var finalE = backCalcEFromMeasured(eThin, d, hThin, mid, sub);
+    if (!finalE.ok) {
+      return finalE;
+    }
     return {
       ok: true,
       E: finalE.E,

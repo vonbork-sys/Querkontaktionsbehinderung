@@ -251,20 +251,6 @@ html, body {
   display: none !important;
 }
 
-.btn-link {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--accent);
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn-link:hover {
-  text-decoration: underline;
-}
-
 /* Documentation Badges & Pills */
 .doc-badge {
   display: inline-flex;
@@ -602,7 +588,7 @@ input[type="range"] {
   margin: 10px 0;
 }
 
-/* Quick chip row (e.g. Poisson values, square sync) */
+/* Quick chip row (e.g. thickness & Poisson presets) */
 .chip-row {
   display: flex;
   align-items: center;
@@ -738,11 +724,6 @@ input[type="range"] {
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
   color: var(--warn-text);
-}
-.banner-err {
-  background: var(--err-bg);
-  border: 1px solid var(--err-border);
-  color: var(--err-text);
 }
 
 /* Main Content & Workspace Tabs */
@@ -976,6 +957,8 @@ input[type="range"] {
   background: var(--bg-card);
   border: 1px solid var(--border-strong);
   color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .specimen-svg-wrap {

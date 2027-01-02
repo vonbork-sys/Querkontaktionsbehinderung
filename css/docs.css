@@ -385,7 +385,6 @@ code {
   border-left-width: 4px;
 }
 
-.callout-tip,
 .callout-intuition {
   background: var(--accent-soft);
   border-left-color: var(--accent);
@@ -407,7 +406,6 @@ code {
   font-weight: 700;
 }
 
-.callout-tip .callout-title,
 .callout-intuition .callout-title { color: var(--accent); }
 .callout-warn .callout-title { color: var(--warn-text); }
 .callout-example .callout-title { color: var(--ex-text); }
@@ -477,11 +475,6 @@ html[data-theme="dark"] .doc-figure img {
 .doc-table tbody td:first-child {
   font-weight: 600;
   color: var(--text-main);
-}
-
-.num-col {
-  text-align: right;
-  font-family: var(--font-mono);
 }
 
 @media (max-width: 920px) {

@@ -158,12 +158,14 @@
 
     var confFrac = Math.min(1.0, Math.max(0.0, app.confinementPct / 100.0));
 
-    // Subtle parabolic lateral necking at free left/right edges
-    var neckPx = showDeform ? Math.min(drawW * 0.15, Math.max(2.0, drawBondH * 0.24 * (ec.nu / 0.49))) : 0;
+    // Subtle parabolic lateral necking at free left/right edges (none if nu == 0 or radial compression)
+    var neckPx = (showDeform && ec.nu > 1e-6 && !sp.isRadialCompression)
+      ? Math.min(drawW * 0.15, Math.max(1.5, drawBondH * 0.24 * (ec.nu / 0.49)))
+      : 0;
 
     var adhPath;
     var ghostEdges = '';
-    if (showDeform && drawBondH >= 5) {
+    if (neckPx > 0 && drawBondH >= 5) {
       adhPath = [
         'M', leftX.toFixed(1), bondTop.toFixed(1),
         'L', rightX.toFixed(1), bondTop.toFixed(1),
@@ -182,7 +184,7 @@
 
     // Small inward contraction arrow on the left free edge
     var contrArrows = '';
-    if (showDeform && ec.nu > 0.05 && leftX > 26) {
+    if (showDeform && ec.nu > 0.05 && !sp.isRadialCompression && leftX > 26) {
       var arrX1 = leftX - 18;
       var arrX2 = leftX - 4;
       contrArrows =
@@ -239,8 +241,33 @@
     var dimY = Math.min(legY - 21, lowerArrowEnd + 11);
     var dimTextY = Math.min(legY - 7, dimY + 13);
 
-    var stampLabel = sub.shortName || 'Fügeteil (starr)';
-    var stampFontSize = drawW < 85 ? '8.5' : '10.2';
+    var stampLabelFull = sub.shortName || 'Fügeteil (starr)';
+    var shortStampMap = {
+      'rigid': 'Starr',
+      'steel': 'Stahl',
+      'alu': 'Alu',
+      'glass': 'Glas',
+      'gfrp': 'GFK',
+      'plastic': 'PC/ABS'
+    };
+    var stampLabel = stampLabelFull;
+    var stampFontSize = 10.2;
+    if (drawW < 110) {
+      stampFontSize = 9.0;
+    }
+    if (stampLabel.length * stampFontSize * 0.56 > drawW - 8) {
+      stampLabel = shortStampMap[sub.key] || 'Stempel';
+      stampFontSize = drawW < 54 ? 8.2 : 9.0;
+    }
+    if (stampLabel.length * stampFontSize * 0.58 > drawW - 6) {
+      stampLabel = '';
+    }
+    var topStampText = stampLabel
+      ? '<text x="' + cx + '" y="' + (bondTop - stampH / 2 + 3.5).toFixed(1) + '" text-anchor="middle" font-size="' + stampFontSize.toFixed(1) + '" font-weight="600" fill="' + (isDark ? '#f8fafc' : '#1e293b') + '">' + stampLabel + '</text>'
+      : '';
+    var botStampText = stampLabel
+      ? '<text x="' + cx + '" y="' + (bondBot + stampH / 2 + 3.5).toFixed(1) + '" text-anchor="middle" font-size="' + stampFontSize.toFixed(1) + '" font-weight="600" fill="' + (isDark ? '#f8fafc' : '#1e293b') + '">' + stampLabel + '</text>'
+      : '';
 
     var svg = [
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Maßstabsgetreuer 2D-Querschnitt des kreisrunden Kopfzug-Prüfkörpers">',
@@ -281,7 +308,7 @@
 
       // Top Adherend (Fügeteil oben)
       '<rect x="' + leftX.toFixed(1) + '" y="' + (bondTop - stampH).toFixed(1) + '" width="' + drawW.toFixed(1) + '" height="' + stampH + '" rx="2.5" fill="url(#metalGrad)" stroke="' + c.subStroke + '" stroke-width="1.3"/>',
-      '<text x="' + cx + '" y="' + (bondTop - stampH / 2 + 3.5).toFixed(1) + '" text-anchor="middle" font-size="' + stampFontSize + '" font-weight="600" fill="' + (isDark ? '#f8fafc' : '#1e293b') + '">' + stampLabel + '</text>',
+      topStampText,
 
       // Adhesive Layer (TRUE 1:1 ASPECT RATIO)
       ghostEdges,
@@ -295,7 +322,7 @@
 
       // Bottom Adherend (Fügeteil unten)
       '<rect x="' + leftX.toFixed(1) + '" y="' + bondBot.toFixed(1) + '" width="' + drawW.toFixed(1) + '" height="' + stampH + '" rx="2.5" fill="url(#metalGrad)" stroke="' + c.subStroke + '" stroke-width="1.3"/>',
-      '<text x="' + cx + '" y="' + (bondBot + stampH / 2 + 3.5).toFixed(1) + '" text-anchor="middle" font-size="' + stampFontSize + '" font-weight="600" fill="' + (isDark ? '#f8fafc' : '#1e293b') + '">' + stampLabel + '</text>',
+      botStampText,
 
       // Lower tensile load arrow F
       '<line x1="' + cx + '" y1="' + lowerArrowStart.toFixed(1) + '" x2="' + cx + '" y2="' + lowerArrowEnd.toFixed(1) + '" stroke="' + c.force + '" stroke-width="2.4" marker-end="url(#arrForce)"/>',

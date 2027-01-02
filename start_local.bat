@@ -1,4 +1,5 @@
 @echo off
+cd /d "%~dp0"
 title Querkontraktions-Simulator (Kopfzugversuch) - Lokaler Server
 echo Starte lokalen Webserver auf http://localhost:8080 ...
 echo Zum Beenden dieses Fenster schliessen oder Strg+C druecken.
